@@ -284,8 +284,113 @@ function mockDepreciation(period, persist) {
   return clone(result)
 }
 
+/** 当前登录用户（mock 与 store/user.js 写入的 USER_STORAGE_KEY 同源） */
+function currentUser() {
+  try {
+    const raw = sessionStorage.getItem(USER_STORAGE_KEY)
+    return raw ? JSON.parse(raw) : {}
+  } catch (e) {
+    return {}
+  }
+}
+
+/**
+ * 一键盘点：与后端 InventoryScanService#batchRecord 同一签名、同一口径。
+ *
+ * <p>只改 results 点名的台账明细（assetId 非空），筛选集外他人结果原样保留；
+ * 覆盖时 remark 追加改判留痕，带 version 走乐观锁（冲突 409）。</p>
+ */
+function mockInventoryBatchRecord(docId, payload = {}, update) {
+  const rows = ensure('fixed-asset-inventory-docs')
+  const idx = locate(rows, docId, getContract('fixed-asset-inventory-docs'))
+  if (idx === -1) throw new ApiError(ERROR_CODES.NOT_FOUND, '盘点单不存在')
+  const doc = rows[idx]
+  if (!['DRAFT', 'REJECTED'].includes(doc.status)) {
+    throw new ApiError(ERROR_CODES.CONFLICT, '盘点单已提交审批或已完结，明细只读；如需修改请先撤销审批')
+  }
+
+  const reason = String(payload.reason || '').trim()
+  const results = Array.isArray(payload.results) ? payload.results : []
+  if (!results.length) throw new ApiError(ERROR_CODES.BAD_REQUEST, '缺少批量登记明细')
+
+  const wanted = new Map()
+  results.forEach(r => {
+    const assetNo = String(r?.assetNo || '')
+    const result = String(r?.result || '')
+    if (!assetNo) throw new ApiError(ERROR_CODES.BAD_REQUEST, '批量登记明细缺少资产编号')
+    if (!['MATCHED', 'LOSS'].includes(result)) {
+      throw new ApiError(ERROR_CODES.BAD_REQUEST, '一键盘点仅支持账实相符 / 盘亏：' + result)
+    }
+    wanted.set(assetNo, result)
+  })
+  if ([...wanted.values()].includes('LOSS') && !reason) {
+    throw new ApiError(ERROR_CODES.BAD_REQUEST, '存在盘亏明细，必须填写统一原因')
+  }
+
+  const me = currentUser()
+  const checkerName = me.name || me.username || 'system'
+  const now = nowIso()
+  const items = clone(doc.items || []).map(item => ({ ...item }))
+  let updated = 0
+  let skipped = 0
+  items.forEach(item => {
+    if (!wanted.has(item.assetNo)) return
+    if (!item.assetId) { skipped++; return }
+    const result = wanted.get(item.assetNo)
+    const previous = String(item.result || '')
+    let trail = `一键盘点（${checkerName} ${now}）`
+    if (previous && previous !== 'UNCHECKED') {
+      const oldChecker = String(item.checkerName || '')
+      const oldTime = String(item.checkTime || '')
+      const who = oldChecker ? `（原盘点人：${oldChecker}，原时间：${oldTime}）` : ''
+      trail = `改判自 ${previous}${who}；${trail}`
+    }
+    item.result = result
+    item.itemStatus = { MATCHED: 'CHECKED', LOSS: 'LOSS' }[result] || 'UNCHECKED'
+    item.disposal = ''
+    item.remark = reason ? `${reason}；${trail}` : trail
+    item.checker = me.id || ''
+    item.checkerName = checkerName
+    item.checkTime = now
+    updated++
+  })
+  if (!updated) {
+    throw new ApiError(ERROR_CODES.BAD_REQUEST, '没有可一键盘点的台账明细（账外资产只能盘盈）')
+  }
+
+  const counters = clone(doc.counters || []).map(c => {
+    const counterId = String(c.userId || '')
+    const done = items.filter(i => String(i.checker || '') === counterId && i.result && i.result !== 'UNCHECKED').length
+    const assigned = Number(c.assigned) || 0
+    return { ...c, done, status: assigned > 0 && done >= assigned ? 'DONE' : 'COUNTING' }
+  })
+
+  const patch = { items, counters }
+  if (doc.version !== undefined) patch.version = doc.version
+  const saved = update('fixed-asset-inventory-docs', docId, patch)
+  return {
+    status: 'BATCH_RECORDED',
+    docId,
+    total: items.length,
+    counted: items.filter(i => i.result && i.result !== 'UNCHECKED').length,
+    updated,
+    skipped,
+    version: saved.version,
+    checkerName,
+    checkTime: now,
+    items: saved.items,
+    counters: saved.counters
+  }
+}
+
 export const mockService = {
   registerSeed,
+
+  /** 一键盘点：与 HTTP 实现同签名同口径，逐条合并 + version 乐观锁 */
+  async inventoryBatchRecord(docId, payload = {}) {
+    await simulate()
+    return mockInventoryBatchRecord(docId, payload, (key, id, patch) => this.update(key, id, patch))
+  },
 
   /** 折旧试算：只算不写 */
   async previewDepreciation(period) {

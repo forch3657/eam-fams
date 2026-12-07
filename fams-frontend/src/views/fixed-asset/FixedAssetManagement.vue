@@ -942,6 +942,21 @@
           <el-button :disabled="!checkItems.length || !checkListEditable" @click="finishCounting">结束盘点</el-button>
         </div>
       </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0">
+        <span class="chip-label">存放位置</span>
+        <el-select v-model="checkLocationFilter" clearable placeholder="全部位置" size="small" style="width:150px">
+          <el-option v-for="loc in locationOptionsOfCheck" :key="loc" :label="loc" :value="loc" />
+        </el-select>
+        <span class="chip-label" style="margin-left:8px">资产类别</span>
+        <el-select v-model="checkCategoryFilter" clearable placeholder="全部类别" size="small" style="width:150px">
+          <el-option v-for="cat in categoryOptionsOfCheck" :key="cat" :label="cat" :value="cat" />
+        </el-select>
+        <span style="color:#606266;font-size:13px;margin-left:8px">
+          筛选 {{ batchSummary.total }} 项 · 盘到 {{ batchSummary.matched }} · 盘亏 {{ batchSummary.loss }}
+        </span>
+        <el-button type="primary" size="small" style="margin-left:auto"
+          :disabled="!checkListEditable || !batchSummary.total" @click="openBatchCheck">一键盘点</el-button>
+      </div>
       <div class="plan-hint">
         应盘 {{ checkCounts.ALL }} 项，已盘 {{ checkCounts.ALL - checkCounts.UNCHECKED }} 项，
         差异 {{ checkCounts.SURPLUS + checkCounts.LOSS + checkCounts.ABNORMAL }} 项
@@ -963,6 +978,16 @@
         style="margin-bottom:10px"
       />
       <el-table :data="filteredCheckItems" max-height="440" style="width:100%">
+        <el-table-column width="46">
+          <template #header>
+            <el-checkbox :model-value="allFilteredChecked" :disabled="!checkListEditable || !batchTargetItems.length"
+              @change="toggleAllFiltered" />
+          </template>
+          <template #default="{ row }">
+            <el-checkbox v-if="row.assetId" :model-value="isBatchChecked(row.assetNo)" :disabled="!checkListEditable"
+              @change="v => setBatchChecked(row.assetNo, v)" />
+          </template>
+        </el-table-column>
         <el-table-column label="资产信息" align="center">
           <el-table-column prop="assetNo" label="资产编号" width="120" />
           <el-table-column prop="assetName" label="资产名称" min-width="140" show-overflow-tooltip />
@@ -1008,6 +1033,26 @@
       <template #footer>
         <el-button @click="checkListVisible = false">关闭</el-button>
         <el-button type="primary" :disabled="!checkItems.length" @click="saveCheckResults">保存盘点结果</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 一键盘点：勾选=盘到(MATCHED)，未勾选=盘亏(LOSS)，盘亏须填统一原因 -->
+    <el-dialog v-model="batchDialogVisible" title="一键盘点" width="520px">
+      <el-alert type="info" show-icon :closable="false"
+        title="按当前筛选集登记：勾选的资产记为「账实相符」，取消勾选的记为「盘亏」。只处理本筛选集内的台账资产，不影响其他明细。"
+        style="margin-bottom:12px" />
+      <div class="plan-hint" style="margin-bottom:12px">
+        本次筛选 {{ batchSummary.total }} 台台账资产：将登记盘到 {{ batchSummary.matched }} 台、盘亏 {{ batchSummary.loss }} 台。
+      </div>
+      <el-form label-width="96px">
+        <el-form-item label="统一原因" :required="batchSummary.loss > 0">
+          <el-input v-model="batchReason" type="textarea" :rows="3"
+            placeholder="盘亏时必填，将写入每条盘亏明细的备注；盘到可留空" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="confirmBatchCheck">确认一键盘点</el-button>
       </template>
     </el-dialog>
 
@@ -2098,10 +2143,119 @@ const checkCounts = computed(() => {
   return c
 })
 
-const filteredCheckItems = computed(() => {
-  if (checkFilter.value === 'ALL') return checkItems.value
-  return checkItems.value.filter(i => itemStatusOf(i) === checkFilter.value)
+/** 一键盘点：按「存放位置 + 资产类别（中文名）」筛选，勾选=盘到，取消勾选=盘亏 */
+const checkLocationFilter = ref('')
+const checkCategoryFilter = ref('')
+const batchChecked = ref({})          // assetNo -> bool，前端临时态，不进契约
+const batchDialogVisible = ref(false)
+const batchReason = ref('')
+const batchSubmitting = ref(false)
+
+/** 类别统一按中文名筛：台账明细 assetType 存中文名，盘盈明细存枚举码，这里归一为文案 */
+function checkCategoryLabel(item) {
+  const raw = item?.assetType || ''
+  const label = labelOf('ASSET_CATEGORY', raw)
+  return label || raw
+}
+const locationOptionsOfCheck = computed(() =>
+  [...new Set(checkItems.value.map(i => i.location).filter(Boolean))].sort()
+)
+const categoryOptionsOfCheck = computed(() => {
+  const set = new Set()
+  checkItems.value.forEach(i => {
+    if (i.assetId) {
+      const label = checkCategoryLabel(i)
+      if (label) set.add(label)
+    }
+  })
+  return [...set].sort()
 })
+
+const filteredCheckItems = computed(() => {
+  let rows = checkItems.value
+  if (checkFilter.value !== 'ALL') rows = rows.filter(i => itemStatusOf(i) === checkFilter.value)
+  if (checkLocationFilter.value) rows = rows.filter(i => i.location === checkLocationFilter.value)
+  if (checkCategoryFilter.value) rows = rows.filter(i => checkCategoryLabel(i) === checkCategoryFilter.value)
+  return rows
+})
+/** 一键只处理台账资产（有 assetId），账外盘盈不参与盘亏判定 */
+const batchTargetItems = computed(() => filteredCheckItems.value.filter(i => !!i.assetId))
+function isBatchChecked(assetNo) {
+  return batchChecked.value[assetNo] !== false
+}
+function setBatchChecked(assetNo, value) {
+  batchChecked.value[assetNo] = !!value
+}
+const batchSummary = computed(() => {
+  const total = batchTargetItems.value.length
+  const matched = batchTargetItems.value.filter(i => isBatchChecked(i.assetNo)).length
+  return { total, matched, loss: total - matched }
+})
+const allFilteredChecked = computed(() =>
+  batchSummary.value.total > 0 && batchSummary.value.matched === batchSummary.value.total
+)
+/** 勾选态随筛选集初始化：新进入筛选的资产默认勾选（盘到） */
+function syncBatchChecked() {
+  const next = {}
+  batchTargetItems.value.forEach(i => { next[i.assetNo] = isBatchChecked(i.assetNo) })
+  batchChecked.value = next
+}
+function toggleAllFiltered(checked) {
+  batchTargetItems.value.forEach(i => { batchChecked.value[i.assetNo] = !!checked })
+}
+// 筛选变化后把新进入筛选集的资产补成默认勾选（盘到）
+watch([checkLocationFilter, checkCategoryFilter, checkFilter], () => {
+  nextTick(syncBatchChecked)
+})
+
+/** 打开一键盘点确认框：校验统一原因前置条件 */
+function openBatchCheck() {
+  if (!checkListEditable.value) return
+  if (!batchSummary.value.total) {
+    ElMessage.warning('当前筛选没有可一键盘点的台账资产')
+    return
+  }
+  batchReason.value = ''
+  batchDialogVisible.value = true
+}
+
+/**
+ * 确认一键盘点：勾选=盘到(MATCHED)，未勾选=盘亏(LOSS)，统一原因写进每条盘亏明细。
+ * 只提交筛选集内的台账 assetNo，服务端逐条合并 + version 乐观锁；冲突 409 由页面提示刷新后重试。
+ */
+async function confirmBatchCheck() {
+  if (batchSummary.value.loss > 0 && !batchReason.value.trim()) {
+    ElMessage.warning('存在盘亏明细，必须填写统一原因')
+    return
+  }
+  const results = batchTargetItems.value.map(i => ({
+    assetNo: i.assetNo,
+    result: isBatchChecked(i.assetNo) ? 'MATCHED' : 'LOSS'
+  }))
+  batchSubmitting.value = true
+  try {
+    const res = await dataService.inventoryBatchRecord(checkListDoc.value.id, {
+      reason: batchReason.value.trim(),
+      results
+    })
+    // 服务端逐条合并后返回最新 items/counters/version，整体覆盖本地副本避免版本落后
+    if (Array.isArray(res?.items)) checkItems.value = res.items.map(i => ({ ...i }))
+    if (checkListDoc.value && Array.isArray(res?.items)) {
+      checkListDoc.value = { ...checkListDoc.value, items: res.items, counters: res.counters || checkListDoc.value.counters }
+    }
+    const target = inventoryDocs.value.find(d => d.id === checkListDoc.value?.id)
+    if (target && Array.isArray(res?.items)) {
+      Object.assign(target, { items: res.items, counters: res.counters || target.counters, version: res.version })
+    }
+    batchChecked.value = {}
+    batchDialogVisible.value = false
+    ElMessage.success(`一键盘点完成：已登记 ${res?.updated ?? results.length} 项${res?.skipped ? `，跳过账外资产 ${res.skipped} 项` : ''}`)
+  } catch (e) {
+    ElMessage.error(e?.message || '一键盘点失败')
+  } finally {
+    batchSubmitting.value = false
+  }
+}
 
 /**
  * 盘点明细是否可编辑：只有草稿 / 已驳回的单据能改，且必须持有盘点执行权。
@@ -2121,6 +2275,11 @@ function openCheckList(row) {
   checkListDoc.value = row
   checkItems.value = (row.items || []).map(i => ({ ...i }))
   checkFilter.value = 'ALL'
+  checkLocationFilter.value = ''
+  checkCategoryFilter.value = ''
+  // 一键盘点勾选态：台账资产默认全选（盘到），账外资产不参与；临时态不进单据
+  batchChecked.value = {}
+  checkItems.value.forEach(i => { if (i.assetId) batchChecked.value[i.assetNo] = true })
   checkListVisible.value = true
 }
 

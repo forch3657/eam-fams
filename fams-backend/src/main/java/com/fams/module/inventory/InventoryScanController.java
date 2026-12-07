@@ -20,7 +20,8 @@ import java.util.Map;
  * 扫码盘点端点（契约外独立业务端点，不改动通用 CRUD 契约）。
  *
  * <p>GET  /api/inventory-scan/docs              当前账号可执行的盘点单摘要
- * POST /api/inventory-scan/{docId}/record      按资产编号登记一条盘点结果</p>
+ * POST /api/inventory-scan/{docId}/record      按资产编号登记一条盘点结果
+ * POST /api/inventory-scan/{docId}/batch-record 一键盘点：按筛选集批量登记（逐条合并 + version）</p>
  */
 @RestController
 @RequestMapping("/api/inventory-scan")
@@ -42,6 +43,14 @@ public class InventoryScanController {
                                          @RequestBody(required = false) Map<String, Object> body) {
         require();
         return R.ok(inventoryScanService.record(docId, body == null ? Collections.emptyMap() : body));
+    }
+
+    /** 一键盘点：按筛选集批量登记，只改请求内明细，逐条合并 + version 乐观锁 */
+    @PostMapping("/{docId}/batch-record")
+    public R<Map<String, Object>> batchRecord(@PathVariable("docId") String docId,
+                                              @RequestBody(required = false) Map<String, Object> body) {
+        require();
+        return R.ok(inventoryScanService.batchRecord(docId, body == null ? Collections.emptyMap() : body));
     }
 
     /** 盘点执行权沿用既有权限码，不新增权限项 */

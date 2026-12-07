@@ -344,6 +344,142 @@ class P17InventoryScanTest {
         assertThat(savedCounters.get(1).get("status")).isEqualTo("COUNTING");
     }
 
+    // ------------------------------------------------------------------ 一键盘点（批量登记）
+
+    private static Map<String, Object> batchPayload(String reason, String[][] pairs) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("reason", reason);
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (String[] pair : pairs) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("assetNo", pair[0]);
+            row.put("result", pair[1]);
+            results.add(row);
+        }
+        body.put("results", results);
+        return body;
+    }
+
+    @Test
+    @DisplayName("一键盘点：勾选=盘到、取消勾选=盘亏，统一原因写入，筛选集外明细不变")
+    void batchRecordMerge() {
+        List<Map<String, Object>> items = new ArrayList<>(Arrays.asList(
+                item("A1", "UNCHECKED", "", null),
+                item("A2", "UNCHECKED", "", null),
+                item("A3", "MATCHED", "U-OTHER", "seed")));
+        Map<String, Object> doc = givenDoc("DRAFT", items, Collections.emptyList());
+
+        Map<String, Object> res = service.batchRecord(DOC_ID,
+                batchPayload("库房电脑实盘缺 2 台", new String[][]{{"A1", "MATCHED"}, {"A2", "LOSS"}}));
+
+        assertThat(res.get("status")).isEqualTo("BATCH_RECORDED");
+        assertThat(res.get("updated")).isEqualTo(2);
+        assertThat(res.get("version")).isEqualTo(2);
+        List<Map<String, Object>> saved = capturedItems();
+        assertThat(saved.get(0).get("result")).isEqualTo("MATCHED");
+        assertThat(saved.get(0).get("itemStatus")).isEqualTo("CHECKED");
+        assertThat(saved.get(1).get("result")).isEqualTo("LOSS");
+        assertThat(saved.get(1).get("itemStatus")).isEqualTo("LOSS");
+        assertThat(saved.get(1).get("remark")).asString().contains("库房电脑实盘缺 2 台");
+        assertThat(saved.get(1).get("checker")).isEqualTo("U-ADMIN");
+        // 筛选集外 A3 完全不动
+        assertThat(saved.get(2).get("result")).isEqualTo("MATCHED");
+        assertThat(saved.get(2).get("checker")).isEqualTo("U-OTHER");
+        assertThat(saved.get(2).get("remark")).asString().isEmpty();
+    }
+
+    @Test
+    @DisplayName("一键盘点：覆盖已有结果时 remark 留痕（旧结果 + 改判自）")
+    void batchRecordOverwriteTrail() {
+        List<Map<String, Object>> items = new ArrayList<>(Arrays.asList(
+                item("A1", "MATCHED", "U-ADMIN", "seed")));
+        items.get(0).put("remark", "上次核对一致");
+        items.get(0).put("checkerName", "管理员");
+        items.get(0).put("checkTime", "2026-12-01T00:00:00Z");
+        givenDoc("DRAFT", items, Collections.emptyList());
+
+        service.batchRecord(DOC_ID, batchPayload("实物缺失", new String[][]{{"A1", "LOSS"}}));
+
+        Map<String, Object> saved = capturedItems().get(0);
+        assertThat(saved.get("result")).isEqualTo("LOSS");
+        assertThat(saved.get("remark")).asString()
+                .contains("实物缺失").contains("改判自 MATCHED")
+                .contains("原盘点人：管理员").contains("原时间：2026-12-01T00:00:00Z");
+    }
+
+    @Test
+    @DisplayName("一键盘点：盘亏缺原因 / 非法结果 / 空结果集均 400")
+    void batchRecordValidation() {
+        givenDoc("DRAFT", new ArrayList<>(Arrays.asList(item("A1", "UNCHECKED", "", null))),
+                Collections.emptyList());
+
+        assertThatThrownBy(() -> service.batchRecord(DOC_ID,
+                batchPayload("", new String[][]{{"A1", "LOSS"}})))
+                .isInstanceOf(ApiException.class).hasMessageContaining("统一原因");
+        assertThatThrownBy(() -> service.batchRecord(DOC_ID,
+                batchPayload("", new String[][]{{"A1", "ABNORMAL"}})))
+                .isInstanceOf(ApiException.class).hasMessageContaining("仅支持");
+        assertThatThrownBy(() -> service.batchRecord(DOC_ID, batchPayload("", new String[][]{})))
+                .isInstanceOf(ApiException.class).hasMessageContaining("缺少批量登记明细");
+        Mockito.verify(genericService, Mockito.never()).update(Mockito.anyString(), Mockito.anyString(), Mockito.anyMap());
+    }
+
+    @Test
+    @DisplayName("一键盘点：账外资产（无 assetId）跳过；全为账外时 400")
+    void batchRecordSkipsOffLedger() {
+        List<Map<String, Object>> offLedger = new ArrayList<>(Arrays.asList(item("PY-1", "SURPLUS", "", null)));
+        offLedger.get(0).put("assetId", "");
+        givenDoc("DRAFT", offLedger, Collections.emptyList());
+        assertThatThrownBy(() -> service.batchRecord(DOC_ID,
+                batchPayload("缺 1 台", new String[][]{{"PY-1", "LOSS"}})))
+                .isInstanceOf(ApiException.class).hasMessageContaining("账外资产只能盘盈");
+
+        List<Map<String, Object>> mixed = new ArrayList<>(Arrays.asList(
+                item("PY-1", "SURPLUS", "", null), item("A1", "UNCHECKED", "", null)));
+        mixed.get(0).put("assetId", "");
+        givenDoc("DRAFT", mixed, Collections.emptyList());
+        Map<String, Object> res = service.batchRecord(DOC_ID,
+                batchPayload("缺 1 台", new String[][]{{"PY-1", "LOSS"}, {"A1", "LOSS"}}));
+        assertThat(res.get("updated")).isEqualTo(1);
+        assertThat(res.get("skipped")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("一键盘点：携带 version 走乐观锁，审批中单据 409")
+    void batchRecordVersionAndStatus() {
+        List<Map<String, Object>> items = new ArrayList<>(Arrays.asList(item("A1", "UNCHECKED", "", null)));
+        givenDoc("PROCESSING", items, Collections.emptyList());
+        assertThatThrownBy(() -> service.batchRecord(DOC_ID,
+                batchPayload("", new String[][]{{"A1", "MATCHED"}})))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(409);
+
+        Mockito.reset(genericService);
+        givenDoc("DRAFT", items, Collections.emptyList());
+        service.batchRecord(DOC_ID, batchPayload("", new String[][]{{"A1", "MATCHED"}}));
+        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+        Mockito.verify(genericService, Mockito.times(1))
+                .update(Mockito.eq(DOCS), Mockito.eq(DOC_ID), captor.capture());
+        assertThat(captor.getValue().get("version")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("一键盘点控制器端点：缺 fa:inventory 403；持权返回信封")
+    void batchRecordControllerGate() {
+        loginAs("U-GUEST", "访客", "guest", "R9", "fa:view");
+        assertThatThrownBy(() -> controller.batchRecord(DOC_ID, batchPayload("", new String[][]{})))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(403);
+
+        loginAs("U-ADMIN", "管理员", "admin", "R1", "fa:inventory");
+        givenDoc("DRAFT", new ArrayList<>(Arrays.asList(item("A1", "UNCHECKED", "", null))),
+                Collections.emptyList());
+        R<Map<String, Object>> ok = controller.batchRecord(DOC_ID,
+                batchPayload("", new String[][]{{"A1", "MATCHED"}}));
+        assertThat(ok.getCode()).isZero();
+        assertThat(ok.getData().get("status")).isEqualTo("BATCH_RECORDED");
+    }
+
     // ------------------------------------------------------------------ 控制器与可盘单据
 
     @Test

@@ -195,6 +195,111 @@ public class InventoryScanService {
         return outcome("RECORDED", doc, target, items, saved.get("version"), "登记成功");
     }
 
+    /**
+     * 一键盘点：按筛选集批量登记明细。
+     *
+     * <p>勾选 = 账实相符（MATCHED），未勾选 = 盘亏（LOSS）；盘亏必须给统一原因。
+     * 只改 results 点名的台账明细，筛选集外他人已登记的结果原样保留，
+     * 与 {@link #record} 一样先读最新单据再合并、带 version 走乐观锁，真并发冲突返 409。</p>
+     *
+     * <p>账外盘盈明细（无 assetId）一律跳过：账外资产只能盘盈，不能一键盘点为盘亏。
+     * 覆盖已有结果时在 remark 追加改判留痕（旧结果 + 操作人 + 时间），不新增字段、不动契约。</p>
+     */
+    public Map<String, Object> batchRecord(String docId, Map<String, Object> body) {
+        UserPrincipal me = requireUser();
+        Map<String, Object> input = body == null ? Collections.emptyMap() : body;
+
+        String reason = text(input.get("reason"));
+        List<Map<String, Object>> results = asMaps(input.get("results"));
+        if (results.isEmpty()) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "缺少批量登记明细");
+        }
+
+        // 一键只产生 MATCHED / LOSS：异常去向、盘盈建账要素仍走各自专用入口，不在此绕过
+        Map<String, String> wanted = new LinkedHashMap<>();
+        for (Map<String, Object> row : results) {
+            String assetNo = text(row.get("assetNo"));
+            String result = text(row.get("result"));
+            if (assetNo.isEmpty()) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "批量登记明细缺少资产编号");
+            }
+            if (!"MATCHED".equals(result) && !"LOSS".equals(result)) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "一键盘点仅支持账实相符 / 盘亏：" + result);
+            }
+            wanted.put(assetNo, result);
+        }
+        if (wanted.containsValue("LOSS") && reason.isEmpty()) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "存在盘亏明细，必须填写统一原因");
+        }
+
+        Map<String, Object> doc = genericService.get(DOCS, docId);
+        String status = text(doc.get("status"));
+        if (!EDITABLE_STATUS.contains(status)) {
+            throw new ApiException(ErrorCode.CONFLICT,
+                    "盘点单已提交审批或已完结，明细只读；如需修改请先撤销审批");
+        }
+        assertAssigned(doc, me);
+
+        List<Map<String, Object>> items = asMaps(doc.get("items"));
+        String now = Instant.now().toString();
+        String checkerName = me.getName().isEmpty() ? me.getUsername() : me.getName();
+        int updated = 0;
+        int skipped = 0;
+        for (Map<String, Object> item : items) {
+            String assetNo = text(item.get("assetNo"));
+            if (!wanted.containsKey(assetNo)) {
+                continue; // 筛选集外：他人登记结果原样保留
+            }
+            if (text(item.get("assetId")).isEmpty()) {
+                skipped++; // 账外资产只能盘盈
+                continue;
+            }
+            String result = wanted.get(assetNo);
+            String previous = text(item.get("result"));
+            String trail = "一键盘点（" + checkerName + " " + now + "）";
+            if (!previous.isEmpty() && !"UNCHECKED".equals(previous)) {
+                String previousChecker = text(item.get("checkerName"));
+                String previousTime = text(item.get("checkTime"));
+                trail = "改判自 " + previous
+                        + (previousChecker.isEmpty() ? "" : "（原盘点人：" + previousChecker + "，原时间：" + previousTime + "）")
+                        + "；" + trail;
+            }
+            item.put("result", result);
+            item.put("itemStatus", ITEM_STATUS.getOrDefault(result, "UNCHECKED"));
+            item.put("disposal", "");
+            item.put("remark", reason.isEmpty() ? trail : reason + "；" + trail);
+            item.put("checker", me.getId());
+            item.put("checkerName", checkerName);
+            item.put("checkTime", now);
+            updated++;
+        }
+        if (updated == 0) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "没有可一键盘点的台账明细（账外资产只能盘盈）");
+        }
+
+        List<Map<String, Object>> counters = asMaps(doc.get("counters"));
+        recalcCounters(counters, items);
+
+        // update 是全量替换语义，以 get 返回的完整行做底稿，只替换 items / counters。
+        // version 必须带上，GenericService 才会把乐观锁条件下推到 UPDATE（冲突返 409）。
+        Map<String, Object> payload = new LinkedHashMap<>(doc);
+        payload.put("items", items);
+        payload.put("counters", counters);
+        if (doc.get("version") != null) {
+            payload.put("version", doc.get("version"));
+        }
+
+        Map<String, Object> saved = genericService.update(DOCS, docId, payload);
+        Map<String, Object> res = base("BATCH_RECORDED", doc, items, saved.get("version"));
+        res.put("updated", updated);
+        res.put("skipped", skipped);
+        res.put("checkerName", checkerName);
+        res.put("checkTime", now);
+        res.put("items", items);
+        res.put("counters", counters);
+        return res;
+    }
+
     /** 盘点员进度：与盘点清单 saveCheckResults 的口径一致，按各自分派数判定 DONE */
     private static void recalcCounters(List<Map<String, Object>> counters, List<Map<String, Object>> items) {
         for (Map<String, Object> counter : counters) {

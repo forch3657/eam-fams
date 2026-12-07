@@ -294,6 +294,19 @@ export const httpService = {
     return request('/approvals/action', { method: 'POST', data: payload })
   },
 
+  /**
+   * 一键盘点：按筛选集批量登记盘点结果。
+   *
+   * payload = { reason, results: [{ assetNo, result }] }
+   * 服务端只改请求点名的台账明细，逐条合并 + version 乐观锁，冲突返 409。
+   */
+  async inventoryBatchRecord(docId, payload) {
+    return request(`/inventory-scan/${encodeURIComponent(docId)}/batch-record`, {
+      method: 'POST',
+      data: payload
+    })
+  },
+
   // ---------------------------------------------------------------- 数据导入
 
   /** 可导入的资源列表（含字段元数据：类型/必填/唯一/枚举/引用） */
