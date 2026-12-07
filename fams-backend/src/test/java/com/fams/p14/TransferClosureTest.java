@@ -3,6 +3,7 @@ package com.fams.p14;
 import com.fams.contract.EnumCatalog;
 import com.fams.engine.GenericService;
 import com.fams.module.approval.ApprovalService;
+import com.fams.module.approval.ApprovalModeGuard;
 import com.fams.module.approval.ApprovalTrailWriter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +34,8 @@ class TransferClosureTest {
     void setUp() throws Exception {
         genericService = Mockito.mock(GenericService.class);
         service = new ApprovalService(genericService,
-                Mockito.mock(ApprovalTrailWriter.class), Mockito.mock(EnumCatalog.class));
+                Mockito.mock(ApprovalTrailWriter.class), Mockito.mock(ApprovalModeGuard.class),
+                Mockito.mock(EnumCatalog.class));
         closure = ApprovalService.class.getDeclaredMethod("transferOutClosure", Map.class, String.class);
         closure.setAccessible(true);
     }

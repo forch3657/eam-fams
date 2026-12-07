@@ -12,6 +12,7 @@ import { ENUMS } from './src/constants/enums.js'
 import {
   DOC_BIZ_TYPE, getFlow, effectiveSteps, currentStep, stepApprovers, runApproval, canApprove
 } from './src/services/approval.js'
+import { loadSysParams } from './src/services/sysParams.js'
 
 let pass = 0
 const fails = []
@@ -275,6 +276,48 @@ eq(doc3.status, 'REVOKED', '六动作：作废后应为终态')
 ok(approvalsOfDoc('borrow', doc3.id).some(a => a.result === 'VOID'), '六动作：应留 VOID 轨迹')
 res = await act3('submit')
 ok(!res.ok, '六动作：作废后不应能再提交')
+
+// ---------------------------------------------------------------- 审批方式双开关守卫（柳讯审批前置）
+{
+  const internalKey = 'sys.approval.internal.enabled'
+  const liuxunKey = 'sys.approval.liuxun.enabled'
+  const params = await dataService.list('system-params')
+  const internalRow = params.find(r => r.key === internalKey)
+  const liuxunRow = params.find(r => r.key === liuxunKey)
+  ok(!!internalRow && !!liuxunRow, '双开关：两个参数种子都应存在')
+  eq(internalRow?.value, 'true', '双开关：默认内部审批开')
+  eq(liuxunRow?.value, 'false', '双开关：默认柳讯审批关')
+
+  // 造一张独立草稿单据，避免影响前面的流程状态
+  const guardDoc = await dataService.create('fixed-asset-doc-lists-borrow', {
+    code: 'JCTEST9004', name: '审批方式开关测试借出单', companyId: 'C1', assetId: 'A02',
+    creatorId: 'U4', createTime: new Date().toISOString(), finishTime: '', remark: '', status: 'DRAFT'
+  })
+  const guardAct = () => runApproval({
+    doc: guardDoc, docKey: 'borrow', bizType: 'BORROW', action: 'submit', comment: '开关测试',
+    ctx: { amount: 100, hasDiff: false }, flows: approval.flows, approvals,
+    saveDoc, saveApproval, assets: mockAssets
+  })
+
+  // 全关：直接改参数并重载缓存
+  await dataService.update('system-params', internalRow.id, { value: 'false' })
+  await loadSysParams()
+  res = await guardAct()
+  ok(!res.ok && res.message.includes('至少启用一种审批方式'), '双开关：全关应拦截提交')
+
+  // 柳讯开、内部关、对接未就绪：仍拦截
+  await dataService.update('system-params', liuxunRow.id, { value: 'true' })
+  await loadSysParams()
+  res = await guardAct()
+  ok(!res.ok && res.message.includes('柳讯审批对接尚未启用'), '双开关：柳讯未就绪应拦截提交')
+
+  // 恢复：内部开、柳讯关，提交应通过
+  await dataService.update('system-params', internalRow.id, { value: 'true' })
+  await dataService.update('system-params', liuxunRow.id, { value: 'false' })
+  await loadSysParams()
+  res = await guardAct()
+  ok(res.ok, '双开关：恢复默认后应可提交 ' + res.message)
+}
 
 // ---------------------------------------------------------------- 输出
 console.log(`\n审批链测试：通过 ${pass} 项，失败 ${fails.length} 项`)

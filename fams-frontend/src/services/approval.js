@@ -19,6 +19,7 @@ import { useUserStore } from '../store/user'
 import { useApprovalStore } from '../store/approval'
 import { useFixedAssetStore } from '../store/fixedAsset'
 import { APPROVE_RESULT } from '../constants/enums'
+import { paramBool, loadSysParams, sysParams } from './sysParams'
 
 /** 只写轨迹、不推进单据状态的协作动作 */
 export const COLLAB_ACTIONS = ['addSign', 'transfer', 'cc']
@@ -527,6 +528,18 @@ export async function runApproval(p) {
   }
 
   if (action === 'submit') {
+    // mock 模式没有后端守卫，这里读系统参数做同样校验：双开关至少一个开；
+    // 柳讯开关开但对接未就绪时拦截。参数可能尚未加载（MainLayout 按权限才加载），按需补载。
+    if (!sysParams.loaded.value) await loadSysParams()
+    const internalOn = paramBool('sys.approval.internal.enabled', true)
+    const liuxunOn = paramBool('sys.approval.liuxun.enabled', false)
+    const LIUXUN_READY = false // 对接实现上线前恒为 false，与后端 ApprovalModeGuard 同口径
+    if (!internalOn && !liuxunOn) {
+      return { ok: false, message: '内部审批与柳讯审批不能同时关闭，请至少启用一种审批方式' }
+    }
+    if (liuxunOn && !LIUXUN_READY) {
+      return { ok: false, message: '柳讯审批对接尚未启用，请先关闭「启用柳讯审批」开关后再提交' }
+    }
     if (doc.status !== 'DRAFT' && doc.status !== 'REJECTED') {
       return { ok: false, message: '只有草稿或已驳回的单据可以提交审批' }
     }

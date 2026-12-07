@@ -134,8 +134,31 @@ const openEdit = row => {
   form.value = row ? { ...row } : { name: '', key: '', value: '', type: '自定义', remark: '' }
   showEdit.value = true
 }
+// 审批方式双开关：至少一个为 true，不允许全关（否则单据无人审批也能落账）
+const APPROVAL_SWITCH_KEYS = ['sys.approval.internal.enabled', 'sys.approval.liuxun.enabled']
+const isSwitchOn = v => String(v ?? '').trim().toLowerCase() === 'true'
+
+/** 按「本次保存后的状态」校验双开关，返回错误文案或空串 */
+const approvalSwitchError = () => {
+  if (!APPROVAL_SWITCH_KEYS.includes(form.value.key)) return ''
+  // 用当前行数据推算保存后的值：编辑中的键用表单值，另一个键取表里现有值
+  const after = {}
+  APPROVAL_SWITCH_KEYS.forEach(k => {
+    const row = rows.value.find(r => r.key === k)
+    after[k] = row ? row.value : (k === 'sys.approval.internal.enabled' ? 'true' : 'false')
+  })
+  after[form.value.key] = form.value.value
+  if (!APPROVAL_SWITCH_KEYS.some(k => isSwitchOn(after[k]))) {
+    return '内部审批与柳讯审批不能同时关闭，请至少启用一种审批方式'
+  }
+  // 柳讯开关可配置，但对接未就绪时由后端在提交时拦截（见 docs/柳讯审批对接工作文档.md）
+  return ''
+}
+
 const saveRow = () => {
   if (!form.value.name || !form.value.key) { ElMessage.warning('请填写参数名称与键名'); return }
+  const switchErr = approvalSwitchError()
+  if (switchErr) { ElMessage.warning(switchErr); return }
   if (editing.value) {
     Object.assign(editing.value, form.value, { updateTime: now(0) })
     paramCol.update(editing.value)

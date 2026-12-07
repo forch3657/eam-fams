@@ -108,6 +108,9 @@ public class ApprovalService {
 
     private final ApprovalTrailWriter trailWriter;
 
+    /** 审批方式开关守卫：防止双开关全关或柳讯未就绪时静默走内置审批 */
+    private final ApprovalModeGuard approvalModeGuard;
+
     /** 枚举白名单（由前端 enums.js 导出）：盘盈送审前校验资产分类是否是可落库的枚举码 */
     private final EnumCatalog enumCatalog;
 
@@ -176,6 +179,9 @@ public class ApprovalService {
         String nextStatus;
 
         if ("submit".equals(action)) {
+            // 审批方式开关守卫：双开关至少一个为 true；柳讯未就绪时开了柳讯开关须拦下，
+            // 不能静默走内置审批造成「无审批落账」。放在状态/发起人校验之后，保留原有错误优先级。
+            approvalModeGuard.assertSubmittable();
             if (!"DRAFT".equals(oldStatus) && !"REJECTED".equals(oldStatus)) {
                 throw new ApiException(ErrorCode.CONFLICT, "只有草稿或已驳回的单据可以提交审批");
             }

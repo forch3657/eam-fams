@@ -311,7 +311,9 @@ INSERT INTO `system_params` (`id`, `name`, `key`, `value`, `type`, `remark`, `cr
 ('SP08', '盘点终端心跳超时(分钟)', 'sys.terminal.heartbeat', '5', 'CUSTOM', '盘点终端超过该时间未心跳视为离线', 'seed', '2026-03-01 09:10:00', 'seed', '2026-10-13 13:45:00', 1),
 ('SP09', '审批滞留超时天数', 'sys.approval.timeout.days', '5', 'CUSTOM', '单据在审批中停留超过该天数仍未处理，工作台预警中心提示', 'seed', '2026-03-01 09:15:00', 'seed', '2026-10-12 09:15:00', 1),
 ('SP10', '驳回重提期限(天)', 'sys.approval.reject.retryDays', '3', 'CUSTOM', '单据被驳回后超过该天数未重新提交，工作台预警中心提示', 'seed', '2026-03-01 09:20:00', 'seed', '2026-10-11 09:20:00', 1),
-('SP11', '期初数据切换日', 'sys.asset.legacy.cutoff', '', 'CUSTOM', '管理员在系统设置中指定的上线切换日（YYYY-MM-DD）；留空表示尚未指定，此时拒绝期初状态直写', 'seed', '2026-11-09 09:00:00', 'seed', '2026-11-09 09:00:00', 1);
+('SP11', '期初数据切换日', 'sys.asset.legacy.cutoff', '', 'CUSTOM', '管理员在系统设置中指定的上线切换日（YYYY-MM-DD）；留空表示尚未指定，此时拒绝期初状态直写', 'seed', '2026-11-09 09:00:00', 'seed', '2026-11-09 09:00:00', 1),
+('SP12', '启用内部审批', 'sys.approval.internal.enabled', 'true', 'SYSTEM', '是否启用系统内置审批流；与柳讯审批开关至少一个为 true', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-07 10:00:00', 1),
+('SP13', '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；对接未就绪时开启会在提交时拦截；与内部审批开关至少一个为 true', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-07 10:00:00', 1);
 
 -- 工作流程 (system-workflow-flows)
 INSERT INTO `system_workflow_flows` (`id`, `code`, `name`, `biz_type`, `initiator`, `initiator_role_id`, `enabled`, `steps`, `create_by`, `create_time`, `update_by`, `update_time`, `version`) VALUES

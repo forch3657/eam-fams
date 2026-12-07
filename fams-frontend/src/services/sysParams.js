@@ -43,6 +43,12 @@ export function paramNumber(key, fallback) {
   return Number.isFinite(n) ? n : fallback
 }
 
-export const sysParams = { params, loaded, loadSysParams, paramValue, paramNumber }
+/** 取布尔开关参数（'true'/'false'），缺省用 fallback */
+export function paramBool(key, fallback = false) {
+  const v = paramValue(key, '')
+  return v === '' ? fallback : String(v).trim().toLowerCase() === 'true'
+}
+
+export const sysParams = { params, loaded, loadSysParams, paramValue, paramNumber, paramBool }
 
 export default sysParams
