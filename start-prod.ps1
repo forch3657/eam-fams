@@ -38,6 +38,11 @@ if (-not $env:LIUXUN_CLIENT_SECRET -and (Test-Path $liuxunSecretFile)) {
 if (-not $env:LIUXUN_CLIENT_ID) { $env:LIUXUN_CLIENT_ID = '100000050' }
 if (-not $env:LIUXUN_APP_ID) { $env:LIUXUN_APP_ID = 'f5f2b942-4044-4791-8424-53b82bc99758' }
 if (-not $env:LIUXUN_REDIRECT_URI) { $env:LIUXUN_REDIRECT_URI = 'http://192.168.60.66/oauth/callback' }
+# LiuXun approval flow-completion push signing key: read from gitignored secrets, never in config/repo.
+$approvalPushSecretFile = Join-Path $secretDir 'liuxun-approval-push-secret'
+if (-not $env:LIUXUN_APPROVAL_PUSH_SECRET -and (Test-Path $approvalPushSecretFile)) {
+    $env:LIUXUN_APPROVAL_PUSH_SECRET = (Get-Content -Path $approvalPushSecretFile -Raw).Trim()
+}
 # CORS allowed origins: keep https://localhost for the desktop entry; the mobile LiuXun
 # WebView loads the app from the LiuXun gateway origin below (captured from access.log).
 # Do NOT widen to '*' - credentials are enabled and this must stay an explicit allowlist.
@@ -50,7 +55,10 @@ $java = 'java'
 if ($env:JAVA_HOME) { $java = Join-Path $env:JAVA_HOME 'bin/java.exe' }
 $jar = Join-Path $root 'fams-backend/target/fams-backend-1.0.0-SNAPSHOT.jar'
 Write-Host ('Starting backend jar: ' + $jar)
-Start-Process -FilePath $java -ArgumentList '-jar', $jar, '--spring.profiles.active=prod' -WorkingDirectory (Join-Path $root 'fams-backend') -WindowStyle Normal
+# Switch the new console to UTF-8 (chcp 65001) so logback UTF-8 console output is readable.
+# Direct Start-Process of java.exe cannot set the new window's code page, so cmd /c is required here.
+$javaCmd = '"' + $java + '" -Dfile.encoding=UTF-8 -jar "' + $jar + '" --spring.profiles.active=prod'
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('chcp 65001 >NUL && ' + $javaCmd)) -WorkingDirectory (Join-Path $root 'fams-backend') -WindowStyle Normal
 $nginxDir = Join-Path $root 'deploy/nginx'
 $nginx = Join-Path $nginxDir 'nginx.exe'
 # 先强制结束所有已有 nginx 进程，再起一个干净的实例（避免依赖 pid 文件导致停不干净、多实例堆积）

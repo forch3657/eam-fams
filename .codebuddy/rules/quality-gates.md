@@ -11,6 +11,12 @@ enabled: true
 - 确需界面验证时，用有头浏览器做最小范围；涉及视频/图形/WebGL/摄像头解码时请用户正常启动应用手动测，不用无头模式或 `--disable-gpu`、`--virtual-time-budget`（已知有内核蓝屏风险）。
 - E2E 数据只用 `E2E_` 前缀，测试自己还原；禁止自动清库、禁止建独立测试库。
 
+## 测试分层（单测全量 vs 针对性）
+- **日常改动**：按改动范围跑针对性测试即可（如改柳讯落账只跑 `mvn -f fams-backend/pom.xml test -Dtest=P21LiuxunCallbackTest`），不强制全量。
+- **要求全量 / 给客户试用前 / 发布前**：必须跑全量——后端 `mvn -f fams-backend/pom.xml test` + 前端 `npm --prefix fams-frontend test` + `node skills/contract-driven-enterprise-app/scripts/preflight.mjs --root .`，再走 `stop-prod.ps1 → build-prod.ps1 → start-prod.ps1` 重建。
+- **JaCoCo 全局覆盖率门禁是必要约束，不得跳过**：后端 JaCoCo `check` 绑定在 `test` 阶段、`haltOnFailure=true`（BUNDLE 行覆盖 ≥75%，`com.fams.security` ≥70%，`com.fams.engine` 另有阈值），`mvn package` 也会强制校验。卡的就是"局部测试让整体覆盖率掉下去"的情况。
+- **局部测试遇到 JaCoCo 假红灯**：`-Dtest=单类` 时覆盖率必然不足、check 会失败，这是预期现象，不是代码问题；以测试结果为准，发布前仍以全量通过的门禁结果为准。日常局部跑可用 `-Djacoco.skip=true` 关掉门禁避免误判，但**全量/发布时严禁带此参数**。
+
 ## 构建与发布
 - 唯一构建入口：根目录 `build-prod.ps1`；改完前后端代码后可主动执行 `stop-prod.ps1` → `build-prod.ps1` → `start-prod.ps1`，站点会短暂不可用。
 - 只跑 `mvn test` / `npm run build` 不会产出新 jar/dist；运行中的 jar 会锁住 `target`，必须先停服务再打包。

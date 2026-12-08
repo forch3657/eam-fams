@@ -50,6 +50,16 @@ public class LiuxunProperties {
     /** mock 模式返回的姓名 */
     private String mockUserName = "测试用户";
 
+    /** 流程完成推送的 serverName（对接说明 9.1 配置 assetsv） */
+    private String approvalPushServerName = "assetsv";
+
+    /**
+     * 流程完成推送签名密钥（对接说明 9.1，线下交付）。
+     * 生产必须由环境变量 LIUXUN_APPROVAL_PUSH_SECRET 注入，不写默认值、不入库。
+     */
+    private String approvalPushSecret = "";
+
+
     // 说明（2026-11-24）：已取消自动建号。柳讯用户必须先在用户管理里预置
     // （配好公司/部门/角色），未预置账号一律拒绝登录。原来的
     // defaultRoleCode/defaultPosition/defaultCompanyId/defaultDeptId 四项

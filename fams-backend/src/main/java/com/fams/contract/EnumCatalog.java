@@ -71,6 +71,35 @@ public class EnumCatalog {
         return labels == null ? String.valueOf(code) : labels.getOrDefault(String.valueOf(code), String.valueOf(code));
     }
 
+    /**
+     * 中文文案 → 契约编码（外部系统只传字符串时的适配，与前端 codeOf 同口径）。
+     *
+     * <p>入参已是合法编码则原样返回；否则按文案反查内置枚举。
+     * 未命中返回空串，由调用方决定是否判为无效——避免把中文直接写进编码字段。</p>
+     */
+    public String codeByLabel(String enumName, Object value) {
+        if (value == null) {
+            return "";
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return "";
+        }
+        Set<String> codes = allowed(enumName);
+        if (codes.contains(text)) {
+            return text;
+        }
+        Map<String, String> labels = builtinLabels.get(enumName);
+        if (labels != null) {
+            for (Map.Entry<String, String> e : labels.entrySet()) {
+                if (text.equals(e.getValue())) {
+                    return e.getKey();
+                }
+            }
+        }
+        return "";
+    }
+
     /** 刷新运行期白名单（字典变更后调用） */
     public void applyRuntime(Map<String, Set<String>> codes) {
         this.runtime = codes == null
