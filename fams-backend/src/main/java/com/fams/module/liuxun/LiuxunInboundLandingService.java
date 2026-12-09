@@ -255,16 +255,30 @@ public class LiuxunInboundLandingService {
 
     /** 按手机号定位用户：柳讯用户在生产以手机号为 username，种子数据可能在 phone 字段，两者都查 */
     private String userIdByPhone(String phone) {
-        if (phone.isEmpty()) return "";
+        String normalized = normalizePhone(phone);
+        if (normalized.isEmpty()) return "";
         for (String field : new String[]{"username", "phone"}) {
             Map<String, String[]> q = new HashMap<>();
-            q.put(field, new String[]{phone});
+            q.put(field, new String[]{normalized});
             List<Map<String, Object>> rows = genericService.list("org-users", q);
             if (!rows.isEmpty()) {
                 return text(rows.get(0).get("id"));
             }
         }
         return "";
+    }
+
+    /** 柳讯申请人手机号可能带 +86/0086/空格/横杠，统一成 11 位本地手机号再查用户 */
+    private static String normalizePhone(String raw) {
+        if (raw == null) return "";
+        String digits = raw.trim().replaceAll("[^0-9]", "");
+        if (digits.length() == 13 && digits.startsWith("86")) {
+            return digits.substring(2);
+        }
+        if (digits.length() == 14 && digits.startsWith("0086")) {
+            return digits.substring(4);
+        }
+        return digits;
     }
 
     /** 取用户【主职岗位】的公司/部门（isPrimary=true）；无主职岗位时回退用户主记录的 companyId/deptId */

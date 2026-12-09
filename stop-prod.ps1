@@ -3,7 +3,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $nginxDir = Join-Path $root 'deploy/nginx'
 
 Write-Host 'Stopping nginx...'
-& (Join-Path $nginxDir 'nginx.exe') -s stop 2>$null
+& (Join-Path $nginxDir 'nginx.exe') -p $nginxDir -s stop 2>$null
 Start-Sleep -Seconds 1
 
 $pids = netstat -ano | Select-String ':8080' | Select-String 'LISTENING' | ForEach-Object { ($_ -split '\s+')[-1] } | Sort-Object -Unique

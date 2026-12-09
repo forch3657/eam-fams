@@ -154,7 +154,8 @@ const roleNames = computed(() => {
 })
 
 async function refresh() {
-  await Promise.all([workbench.load(true), approvalStore.load(true)])
+  // workbench.load(true) 已强制刷新审批记录，避免同一次点击重复拉取。
+  await workbench.load(true)
   stampUpdated()
 }
 

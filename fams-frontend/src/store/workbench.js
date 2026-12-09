@@ -58,7 +58,11 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     try {
       // 盘点单的可见性要按流程环节判定审批人，必须先拿到流程配置；
       // 无 wm:todo 的账号读流程会 403，这里吞掉异常，退回按权限码判定。
-      if (!approvalStore.loaded) {
+      // force 时也必须刷新审批记录：切换公司视角/岗位或外部单据落账后，
+      // 单据会更新但审批缓存仍旧，工作台「我已处理」会漏掉新记录。
+      if (force) {
+        await approvalStore.load(true).catch(() => {})
+      } else if (!approvalStore.loaded) {
         await approvalStore.load().catch(() => {})
       }
       const readableTypes = ALL_BIZ_TYPES.filter(bt => readable(bt, can))

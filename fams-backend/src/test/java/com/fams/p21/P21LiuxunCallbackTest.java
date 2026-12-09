@@ -136,6 +136,38 @@ class P21LiuxunCallbackTest {
     }
 
     @Test
+    @DisplayName("申请人带 +86：规范化后带出公司/部门/审批人")
+    void applicantWithCountryCodeNormalized() throws Exception {
+        String flow = "FLC-P21-86APP-" + System.nanoTime();
+        String body = "{\"flowSerialNumber\":\"" + flow + "\",\"docType\":\"INBOUND\",\"status\":5,"
+                + "\"title\":\"带区号申请人\",\"applicant\":\"+8613800000002\","
+                + "\"formData\":{\"assetName\":\"电脑\",\"assetCategory\":\"电子设备\",\"inboundQty\":\"1\","
+                + "\"brand\":\"联想\",\"specModel\":\"T14\"}}";
+        String response = mockMvc.perform(post(PATH)
+                        .header("Authorization", liveAuth(PATH))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.items[0].assetCode").exists())
+                .andReturn().getResponse().getContentAsString();
+        String assetCode = objectMapper.readTree(response).get("data").get("items").get(0).get("assetCode").asText();
+
+        Map<String, String[]> q = new HashMap<>();
+        q.put("code", new String[]{assetCode});
+        List<Map<String, Object>> assets = genericService.list("fixed-assets", q);
+        assertThat(assets).hasSize(1);
+        assertThat(String.valueOf(assets.get(0).getOrDefault("companyId", ""))).isNotEmpty();
+        assertThat(String.valueOf(assets.get(0).getOrDefault("deptId", ""))).isNotEmpty();
+        assertThat(String.valueOf(assets.get(0).getOrDefault("userId", ""))).isNotEmpty();
+
+        Map<String, String[]> aq = new HashMap<>();
+        aq.put("docId", new String[]{flow});
+        List<Map<String, Object>> approvals = genericService.list("fixed-asset-doc-approvals", aq);
+        assertThat(approvals).hasSize(1);
+        assertThat(String.valueOf(approvals.get(0).getOrDefault("approverId", ""))).isNotEmpty();
+    }
+
+    @Test
     @DisplayName("缺申请人：仍建卡落账，审批记录写入且 approverId 留空（工作台可见）")
     void noApplicantStillTraced() throws Exception {
         String flow = "FLC-P21-NOAPP-" + System.nanoTime();

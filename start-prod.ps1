@@ -7,8 +7,8 @@ if (-not $mysqlSvc) { Write-Host 'WARN: MySQL80 service not found' } else { Writ
 $pids = netstat -ano | Select-String ':8080' | Select-String 'LISTENING' | ForEach-Object { ($_ -split '\s+')[-1] } | Sort-Object -Unique
 foreach ($p in $pids) { taskkill /PID $p /T /F 2>$null; Write-Host ('killed 8080 ' + $p) }
 Start-Sleep -Seconds 2
-# 生产 JWT 密钥：本地未提交文件读取；缺失则生成强随机密钥并持久化
-# （避免每次重启令已签发令牌失效，且密钥不上库，由 .gitignore 排除）
+# Production JWT secret: read from local uncommitted file; generate and persist a strong random secret if missing
+# This avoids invalidating issued tokens on every restart; the secret is not committed (gitignored)
 $secretDir = Join-Path $root 'deploy/.secrets'
 $secretFile = Join-Path $secretDir 'jwt-secret'
 if (-not (Test-Path $secretFile)) {
@@ -20,7 +20,7 @@ if (-not (Test-Path $secretFile)) {
     Write-Host 'Generated new JWT_SECRET (persisted locally, not committed)'
 }
 $env:JWT_SECRET = (Get-Content -Path $secretFile -Raw).Trim()
-# 生产 DB 口令：本地未提交文件读取并注入，配置中不留明文默认值（S-02）
+# Production DB password: read from local uncommitted file and inject; no plaintext default in config (S-02)
 $dbPwdFile = Join-Path $secretDir 'db-password'
 if (Test-Path $dbPwdFile) {
     $env:DB_PASSWORD = (Get-Content -Path $dbPwdFile -Raw).Trim()
@@ -61,9 +61,10 @@ $javaCmd = '"' + $java + '" -Dfile.encoding=UTF-8 -jar "' + $jar + '" --spring.p
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('chcp 65001 >NUL && ' + $javaCmd)) -WorkingDirectory (Join-Path $root 'fams-backend') -WindowStyle Normal
 $nginxDir = Join-Path $root 'deploy/nginx'
 $nginx = Join-Path $nginxDir 'nginx.exe'
-# 先强制结束所有已有 nginx 进程，再起一个干净的实例（避免依赖 pid 文件导致停不干净、多实例堆积）
+# Stop all existing nginx processes first, then start one clean instance (avoid stale pid files and duplicate workers)
 Get-Process -Name nginx -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
 Write-Host 'Starting nginx'
-Start-Process -FilePath $nginx -WorkingDirectory $nginxDir -WindowStyle Normal
+$nginxCmd = '"' + $nginx + '" -p "' + $nginxDir + '"'
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('cd /d "' + $nginxDir + '" && ' + $nginxCmd)) -WorkingDirectory $nginxDir -WindowStyle Normal
 Write-Host 'Done. Open http://localhost/ (LAN peers: http://<this-machine-ip>/)'
