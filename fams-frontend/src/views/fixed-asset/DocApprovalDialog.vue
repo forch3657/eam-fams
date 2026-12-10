@@ -20,6 +20,10 @@
         <el-descriptions-item label="创建人">{{ creatorName }}</el-descriptions-item>
         <el-descriptions-item label="审批流程">{{ flow ? flow.name : '未配置' }}</el-descriptions-item>
         <el-descriptions-item label="当前环节">{{ current ? current.step.name : '-' }}</el-descriptions-item>
+        <!-- 完结时间与备注已从单据列表收敛到此处，避免列表列过多遮挡数据列 -->
+        <el-descriptions-item label="完结时间">{{ doc.finishTime ? formatDateTime(doc.finishTime) : '-' }}</el-descriptions-item>
+        <el-descriptions-item label="备注">{{ doc.remark || '-' }}</el-descriptions-item>
+        <el-descriptions-item v-for="item in extraItems" :key="item.label" :label="item.label">{{ item.value }}</el-descriptions-item>
       </el-descriptions>
 
       <!-- 流程环节 -->
@@ -164,7 +168,9 @@ const props = defineProps({
   /** 资产台账：固资单据没有 dept_id，需要按 assetId 找资产所属部门来定位审批人 */
   assets: { type: Array, default: () => [] },
   /** 只读查看（资产详情「操作记录」入口）：不显示意见框与审批动作 */
-  readonly: { type: Boolean, default: false }
+  readonly: { type: Boolean, default: false },
+  /** 业务专属详情项（如盘点单的员工盘点进展），从列表收敛到弹窗时通过此插槽展示 */
+  extraItems: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['update:modelValue', 'act'])
 

@@ -187,6 +187,11 @@ public class GenericService {
         if ("org-users".equals(key) && meta.isKnownField("userNo") && isBlank(row.get("userNo"))) {
             row.put("userNo", nextUserNo(meta));
         }
+        // 资产编号：留空时服务端按前缀+年份+全表最大序号生成，避免前端按可见列表推算撞号。
+        // 柳讯/导入/盘盈等入口显式传 code 的保持原样，只兜底界面新增不传 code 的场景。
+        if ("fixed-assets".equals(key) && meta.isKnownField("code") && isBlank(row.get("code"))) {
+            row.put("code", nextAssetCode(meta));
+        }
 
         Object pk = row.get(meta.getPkField());
         if (isBlank(pk)) {
@@ -1086,8 +1091,14 @@ public class GenericService {
                 continue;
             }
             String tail = code.substring(head.length());
-            if (tail.matches("\\d+")) {
-                max = Math.max(max, Long.parseLong(tail));
+            // 盘盈建账的单号尾段是毫秒时间戳（如 RK2026111714315834101019292），
+            // 可能超过 long 范围；只解析常规序号，超长/非数字尾段跳过，避免建单整笔失败。
+            if (tail.matches("\\d{1,9}")) {
+                try {
+                    max = Math.max(max, Long.parseLong(tail));
+                } catch (NumberFormatException ignored) {
+                    // 极端情况下仍溢出则跳过该历史编号
+                }
             }
         }
         return head + String.format("%04d", max + 1);
@@ -1113,6 +1124,49 @@ public class GenericService {
             }
         }
         return String.format("YH-%04d", max + 1);
+    }
+
+    /**
+     * 资产编号兜底：前缀取自系统参数 sys.asset.code.prefix（缺省 GD），
+     * 格式为「前缀 + 年份 + 4 位序号」，按全表同前缀最大序号 +1。
+     *
+     * <p>按全表扫描而非数据范围，避免不同公司/分页视角算出重复编号；
+     * 与柳讯入库、期初导入的编号格式保持一致。</p>
+     */
+    private String nextAssetCode(ResourceMeta meta) {
+        String prefix = "GD";
+        try {
+            ResourceMeta paramMeta = registry.resolve("system-params");
+            Map<String, Object> params = new QuerySpec(paramMeta).eq("key", "sys.asset.code.prefix")
+                    .toParams(paramMeta.getAllColumns(), 1L, 0L);
+            List<Map<String, Object>> rows = mapper.selectList(params);
+            if (!rows.isEmpty()) {
+                String value = text(rows.get(0).get("value"));
+                if (!value.isEmpty()) prefix = value;
+            }
+        } catch (Exception e) {
+            log.warn("[asset-code] 读取 sys.asset.code.prefix 失败，使用缺省前缀 {}", prefix, e);
+        }
+        String yearPrefix = prefix + java.time.LocalDate.now().getYear();
+        Map<String, Object> all = new QuerySpec(meta).toParams(meta.getAllColumns(), 5000L, 0L);
+        long max = 0L;
+        for (Map<String, Object> existing : mapper.selectList(all)) {
+            String code = text(existing.get("code"));
+            if (!code.startsWith(yearPrefix) || code.length() <= yearPrefix.length()) {
+                continue;
+            }
+            String tail = code.substring(yearPrefix.length());
+            // 盘盈建账的历史编号尾段是毫秒时间戳（如 GD202611101545444610101ba65），
+            // 可能超过 long 范围；只解析常规序号，超长/非数字尾段跳过，避免 NumberFormatException 让建卡整单失败。
+            if (tail.matches("\\d{1,9}")) {
+                try {
+                    max = Math.max(max, Long.parseLong(tail));
+                } catch (NumberFormatException ignored) {
+                    // 极端情况下仍溢出则跳过该历史编号
+                }
+            }
+        }
+        return yearPrefix + String.format("%04d", max + 1);
     }
 
     private void applyStockOnDelete(ResourceMeta meta, Map<String, Object> row) {

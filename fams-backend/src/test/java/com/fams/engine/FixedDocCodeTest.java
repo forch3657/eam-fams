@@ -45,4 +45,12 @@ class FixedDocCodeTest {
                 Arrays.asList("FP20251099", "TK20261050", "FP20261000")))
                 .isEqualTo("FP20261001");
     }
+
+    @Test
+    @DisplayName("盘盈建账的超长编号尾段被跳过，不抛 NumberFormatException")
+    void ignoresOverlongSurplusCode() {
+        assertThat(GenericService.nextFixedDocCode("RK2026",
+                Arrays.asList("RK2026111714315834101019292", "RK20261000")))
+                .isEqualTo("RK20261001");
+    }
 }

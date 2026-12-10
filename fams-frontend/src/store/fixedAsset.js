@@ -31,7 +31,9 @@ export const useFixedAssetStore = defineStore('fixedAsset', () => {
     const original = data.depreciate && data.original ? data.original : data.amount
     const purchaseMode = codeOf('PURCHASE_MODE', data.purchaseMode, 'PURCHASE')
     const asset = {
-      code: data.code || nextCode(),
+      // API 模式不传 code，由服务端按 sys.asset.code.prefix + 年份 + 全表最大序号生成，
+      // 避免前端按可见列表推算撞唯一键；mock 模式没有服务端生成逻辑，仍本地兜底。
+      code: data.code || (useMock ? nextCode() : undefined),
       name: data.name,
       category: codeOf('ASSET_CATEGORY', data.category || data.type, 'OTHER'),
       brand: data.brand || '',
@@ -45,7 +47,8 @@ export const useFixedAssetStore = defineStore('fixedAsset', () => {
       inboundDate: data.inboundDate || '',
       original,
       net: original,
-      status: codeOf('ASSET_STATUS', data.status, 'IDLE'), // 状态存编码（文案会被自动转成编码）
+      // 界面新增属于建账待入库：卡片先落 PENDING_INBOUND，待 WF1 入库审批通过后才转 IDLE。
+      status: codeOf('ASSET_STATUS', data.status, 'PENDING_INBOUND'), // 状态存编码（文案会被自动转成编码）
       depreciate: data.depreciate ?? true,
       purchaseMode,
       // 只有租赁资产才记租赁期限：写死 36 会把所有分类的折旧年限压成 3 年

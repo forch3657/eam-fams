@@ -28,55 +28,67 @@
     </el-form>
 
     <el-table :data="pagedRows" style="width: 100%">
-      <el-table-column prop="code" label="单据编号" width="130">
+      <el-table-column prop="code" label="单据编号" width="120">
         <template #default="{ row }">
           <el-link type="primary" :underline="false" @click="openApproval(row)">{{ row.code }}</el-link>
         </template>
       </el-table-column>
-      <el-table-column prop="name" label="单据名称" min-width="180" show-overflow-tooltip />
-      <el-table-column label="所属公司" min-width="160" show-overflow-tooltip>
+      <el-table-column prop="name" label="单据名称" min-width="140" show-overflow-tooltip />
+      <el-table-column label="所属公司" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ orgStore.companyName(row.companyId) || row.companyId || '' }}</template>
       </el-table-column>
-      <el-table-column label="审批流程" min-width="150" show-overflow-tooltip>
+      <!-- 审批流程保留在列表：后续要据此区分柳讯审批与内部审批 -->
+      <el-table-column label="审批流程" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="flowOf(row)">{{ flowOf(row).name }}</span>
           <el-tag v-else size="small" type="warning" effect="plain">未配置流程</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="当前环节" min-width="150" show-overflow-tooltip>
+      <el-table-column label="当前环节" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.status === 'PROCESSING' && currentOf(row)">{{ currentOf(row).step.name }}</span>
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" width="150" sortable>
+      <el-table-column prop="createTime" label="创建时间" width="140" sortable>
         <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="完结时间" width="150">
-        <template #default="{ row }">{{ row.finishTime ? formatDateTime(row.finishTime) : '-' }}</template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.remark || '-' }}</template>
-      </el-table-column>
-      <el-table-column prop="status" label="单据状态" width="100">
+      <el-table-column prop="status" label="单据状态" width="90">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="审批操作" width="170" fixed="right">
+      <el-table-column label="审批操作" width="92">
         <template #default="{ row }">
-          <el-button v-if="canSubmitRow(row)" link type="primary" size="small" @click="submitRow(row)">提交</el-button>
-          <el-button v-if="canApproveRow(row)" link type="success" size="small" @click="approveRow(row)">通过</el-button>
-          <el-button v-if="canApproveRow(row)" link type="danger" size="small" @click="rejectRow(row)">驳回</el-button>
-          <el-button v-if="canRevokeRow(row)" link type="warning" size="small" @click="revokeRow(row)">撤销</el-button>
+          <el-dropdown
+            trigger="click"
+            @command="action => onDocApprovalCommand(action, row)"
+          >
+            <el-button link type="primary" size="small">审批<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canSubmitRow(row)" command="submit">提交</el-dropdown-item>
+                <el-dropdown-item v-if="canApproveRow(row)" command="approve">通过</el-dropdown-item>
+                <el-dropdown-item v-if="canApproveRow(row)" command="reject">驳回</el-dropdown-item>
+                <el-dropdown-item v-if="canRevokeRow(row)" command="revoke">撤销</el-dropdown-item>
+                <el-dropdown-item command="info">审批信息</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
+      <el-table-column label="操作" width="92">
         <template #default="{ row }">
-          <el-button v-if="canReturnRow(row)" link type="primary" size="small" @click="openReturnDialog(row)">发起归还退库</el-button>
-          <el-button link type="primary" size="small" @click="openApproval(row)">审批信息</el-button>
-          <el-button v-if="perm && isDocEditable(row)" link type="primary" size="small" @click="openDialog(row)">修改</el-button>
-          <el-button v-if="canDeleteRow(row)" link type="danger" size="small" @click="removeRow(row)">删除</el-button>
+          <el-dropdown trigger="click" @command="cmd => onDocMenuCommand(cmd, row)">
+            <el-button link type="primary" size="small">操作<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canReturnRow(row)" command="return">发起归还退库</el-dropdown-item>
+                <el-dropdown-item v-if="perm && isDocEditable(row)" command="edit">修改</el-dropdown-item>
+                <el-dropdown-item v-if="canDeleteRow(row)" command="delete" divided>删除</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
       </el-table-column>
     </el-table>
@@ -259,7 +271,7 @@
  */
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
 import { useCollection } from '../../composables/useCollection'
 import { COLLECTION, dataService } from '../../services'
 import { optionsOf, labelOf, DOC_EDITABLE_STATUS } from '../../constants/enums'
@@ -720,6 +732,22 @@ async function doApproval(doc, action, comment = '', targetUserId = '') {
   return res
 }
 
+/** 审批下拉：与原平铺按钮走同一执行链，判定完全复用 canSubmitRow / canApproveRow / canRevokeRow */
+function onDocApprovalCommand(action, row) {
+  if (action === 'info') openApproval(row)
+  else if (action === 'submit') submitRow(row)
+  else if (action === 'approve') approveRow(row)
+  else if (action === 'reject') rejectRow(row)
+  else if (action === 'revoke') revokeRow(row)
+}
+
+/** 操作下拉：集中分发，避免每个菜单项写内联处理器 */
+function onDocMenuCommand(cmd, row) {
+  if (cmd === 'return') openReturnDialog(row)
+  else if (cmd === 'edit') openDialog(row)
+  else if (cmd === 'delete') removeRow(row)
+}
+
 async function submitRow(doc) {
   await doApproval(doc, 'submit', '提交审批申请')
 }
@@ -791,5 +819,9 @@ onUnmounted(() => window.removeEventListener('fams:doc-lists-changed', onDocsCha
   font-size: 12px;
   line-height: 1.5;
   color: var(--t-weak);
+}
+.action-caret {
+  margin-left: 2px;
+  font-size: 12px;
 }
 </style>

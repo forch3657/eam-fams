@@ -9,7 +9,7 @@
         <el-tab-pane v-if="tabVisible('fa:view')" label="固定资产" name="asset">
           <el-form v-if="!appStore.isPhone" :inline="true" class="search-form asset-search-form">
             <el-form-item label="关键字">
-              <el-input v-model="assetSearch.keyword" placeholder="资产编号/资产名称" clearable style="width: 180px" />
+              <el-input v-model="assetSearch.keyword" placeholder="资产编号/名称/品牌/型号" clearable style="width: 180px" />
             </el-form-item>
             <el-form-item label="使用人员">
               <el-input v-model="assetSearch.user" placeholder="按姓名筛选" clearable style="width: 120px" />
@@ -29,6 +29,12 @@
                 <el-option v-for="c in companyOptionList" :key="c.id" :label="c.name" :value="c.id" />
               </el-select>
             </el-form-item>
+            <el-form-item label="排序方式">
+              <el-select v-model="assetSortBy" style="width: 130px">
+                <el-option label="创建时间" value="createTime" />
+                <el-option label="购置时间" value="purchaseDate" />
+              </el-select>
+            </el-form-item>
             <el-form-item>
               <el-button type="primary" @click="assetPage = 1">
                 <el-icon><Search /></el-icon>
@@ -42,7 +48,7 @@
             </el-form-item>
           </el-form>
           <MobileFilterPanel v-else :active-count="activeFilterCount">
-            <el-input v-model="assetSearch.keyword" placeholder="资产编号/资产名称" clearable />
+            <el-input v-model="assetSearch.keyword" placeholder="资产编号/名称/品牌/型号" clearable />
             <el-input v-model="assetSearch.user" placeholder="按姓名筛选" clearable />
             <el-select v-model="assetSearch.type" placeholder="资产类型" clearable>
               <el-option v-for="t in assetTypeOptions" :key="t.value" :label="t.label" :value="t.value" />
@@ -53,6 +59,10 @@
             <el-select v-model="assetSearch.company" placeholder="请选择公司" clearable filterable>
               <el-option v-for="c in companyOptionList" :key="c.id" :label="c.name" :value="c.id" />
             </el-select>
+            <el-select v-model="assetSortBy" placeholder="排序方式">
+              <el-option label="创建时间" value="createTime" />
+              <el-option label="购置时间" value="purchaseDate" />
+            </el-select>
             <template #actions>
               <el-button type="primary" :icon="Search" @click="assetPage = 1">查询</el-button>
               <el-button @click="resetAssetSearch">重置</el-button>
@@ -60,52 +70,69 @@
           </MobileFilterPanel>
 
           <el-table v-if="!appStore.isPhone" :data="pagedAssetList" style="width: 100%">
-            <el-table-column prop="code" label="资产编号" width="120" fixed>
+            <el-table-column prop="code" label="资产编号" width="120">
               <template #default="{ row }">
                 <el-link type="primary" :underline="false" @click="openAssetDrawer(row)">{{ row.code }}</el-link>
               </template>
             </el-table-column>
-            <el-table-column prop="name" label="资产名称" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="name" label="资产名称" min-width="180" show-overflow-tooltip />
             <el-table-column prop="type" label="资产类型" width="100" />
-            <el-table-column prop="brand" label="品牌" width="80" />
-            <el-table-column prop="model" label="型号" width="110" show-overflow-tooltip />
-            <el-table-column prop="location" label="存放地点" width="130" show-overflow-tooltip />
+            <el-table-column prop="user" label="使用人员" width="100" />
             <el-table-column prop="original" label="资产原值(元)" width="120" align="right">
               <template #default="{ row }">¥{{ row.original.toLocaleString() }}</template>
             </el-table-column>
-            <el-table-column prop="net" label="资产净值(元)" width="120" align="right">
-              <template #default="{ row }">¥{{ row.net.toLocaleString() }}</template>
-            </el-table-column>
-            <el-table-column prop="user" label="使用人员" width="90" />
-            <el-table-column prop="dept" label="使用部门" width="100" />
-            <el-table-column prop="purchaseDate" label="购(建)时间" width="110" sortable />
-            <el-table-column prop="status" label="资产状态" width="90">
+            <el-table-column prop="status" label="资产状态" width="100">
               <template #default="{ row }">
                 <el-tag :type="assetStatusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="330" fixed="right">
+            <!-- 台账行级审批操作：聚合到单个下拉，判定与派发/退库页签同源，列宽因此大幅收窄 -->
+            <el-table-column label="审批操作" width="92">
               <template #default="{ row }">
-                <div class="row-actions">
-                  <el-button v-if="can('fa:edit')" link type="primary" size="small" @click="openAssetDialog(row)">修改</el-button>
-                  <el-button link type="primary" size="small" @click="downloadAssetQr(row)">下载二维码</el-button>
-                  <!-- 台账行级业务入口：期初导入、无前置单据的资产同样按状态直接发起，避免成为死数据 -->
-                  <el-dropdown v-if="assetActionsOf(row).length" trigger="click" @command="cmd => startAssetAction(cmd, row)">
-                    <el-button link type="primary" size="small">
-                      发起业务<el-icon class="action-caret"><ArrowDown /></el-icon>
-                    </el-button>
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item v-for="act in assetActionsOf(row)" :key="act.docKey" :command="act.docKey">
-                          {{ act.label }}
-                        </el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                  <!-- fa:delete 此前定义了却无任何消费点。删除安全性由契约保护：
-                       存在任意一类业务单据的资产由服务端拒绝，前端无需重复校验 -->
-                  <el-button v-if="can('fa:delete')" link type="danger" size="small" @click="deleteAsset(row)">删除</el-button>
-                </div>
+                <el-dropdown
+                  v-if="assetApproval.inFlightOf(row.id).length"
+                  trigger="click"
+                  @command="onAssetApprovalCommand"
+                >
+                  <el-button link type="primary" size="small">
+                    审批({{ assetApproval.inFlightOf(row.id).length }})<el-icon class="action-caret"><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <template v-for="doc in assetApproval.inFlightOf(row.id)" :key="doc.id">
+                        <el-dropdown-item disabled>{{ doc.code }} · {{ statusText(doc.status) }}</el-dropdown-item>
+                        <el-dropdown-item v-if="assetApproval.canSubmitDoc(doc)" :command="{ doc, action: 'submit' }">提交</el-dropdown-item>
+                        <el-dropdown-item v-if="assetApproval.canApproveDoc(doc)" :command="{ doc, action: 'approve' }">通过</el-dropdown-item>
+                        <el-dropdown-item v-if="assetApproval.canApproveDoc(doc)" :command="{ doc, action: 'reject' }">驳回</el-dropdown-item>
+                        <el-dropdown-item v-if="assetApproval.canRevokeDoc(doc)" :command="{ doc, action: 'revoke' }">撤销</el-dropdown-item>
+                        <el-dropdown-item :command="{ doc, action: 'info' }">审批信息</el-dropdown-item>
+                        <el-dropdown-item divided disabled />
+                      </template>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="92">
+              <template #default="{ row }">
+                <el-dropdown trigger="click" @command="cmd => onAssetMenuCommand(cmd, row)">
+                  <el-button link type="primary" size="small">
+                    操作<el-icon class="action-caret"><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="can('fa:edit')" :command="{ act: 'edit' }">修改</el-dropdown-item>
+                      <el-dropdown-item :command="{ act: 'qr' }">下载二维码</el-dropdown-item>
+                      <el-dropdown-item
+                        v-for="act in assetActionsOf(row)"
+                        :key="act.docKey"
+                        :command="{ act: 'biz', docKey: act.docKey }"
+                      >{{ act.label }}</el-dropdown-item>
+                      <!-- fa:delete 删除安全性由契约保护：存在任意业务单据的资产由服务端拒绝 -->
+                      <el-dropdown-item v-if="can('fa:delete')" :command="{ act: 'delete' }" divided>删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
             </el-table-column>
           </el-table>
@@ -118,19 +145,41 @@
             @row-click="openAssetDrawer"
           >
             <template #row-actions="{ row }">
-              <el-button v-if="can('fa:edit')" link type="primary" size="small" @click="openAssetDialog(row)">修改</el-button>
-              <el-button link type="primary" size="small" @click="downloadAssetQr(row)">二维码</el-button>
-              <el-dropdown v-if="assetActionsOf(row).length" trigger="click" @command="cmd => startAssetAction(cmd, row)">
-                <el-button link type="primary" size="small">发起业务<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+              <el-dropdown
+                v-if="assetApproval.inFlightOf(row.id).length"
+                trigger="click"
+                @command="onAssetApprovalCommand"
+              >
+                <el-button link type="primary" size="small">审批({{ assetApproval.inFlightOf(row.id).length }})<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
-                    <el-dropdown-item v-for="act in assetActionsOf(row)" :key="act.docKey" :command="act.docKey">
-                      {{ act.label }}
-                    </el-dropdown-item>
+                    <template v-for="doc in assetApproval.inFlightOf(row.id)" :key="doc.id">
+                      <el-dropdown-item disabled>{{ doc.code }} · {{ statusText(doc.status) }}</el-dropdown-item>
+                      <el-dropdown-item v-if="assetApproval.canSubmitDoc(doc)" :command="{ doc, action: 'submit' }">提交</el-dropdown-item>
+                      <el-dropdown-item v-if="assetApproval.canApproveDoc(doc)" :command="{ doc, action: 'approve' }">通过</el-dropdown-item>
+                      <el-dropdown-item v-if="assetApproval.canApproveDoc(doc)" :command="{ doc, action: 'reject' }">驳回</el-dropdown-item>
+                      <el-dropdown-item v-if="assetApproval.canRevokeDoc(doc)" :command="{ doc, action: 'revoke' }">撤销</el-dropdown-item>
+                      <el-dropdown-item :command="{ doc, action: 'info' }">审批信息</el-dropdown-item>
+                      <el-dropdown-item divided disabled />
+                    </template>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
-              <el-button v-if="can('fa:delete')" link type="danger" size="small" @click="deleteAsset(row)">删除</el-button>
+              <el-dropdown trigger="click" @command="cmd => onAssetMenuCommand(cmd, row)">
+                <el-button link type="primary" size="small">操作<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-if="can('fa:edit')" :command="{ act: 'edit' }">修改</el-dropdown-item>
+                    <el-dropdown-item :command="{ act: 'qr' }">二维码</el-dropdown-item>
+                    <el-dropdown-item
+                      v-for="act in assetActionsOf(row)"
+                      :key="act.docKey"
+                      :command="{ act: 'biz', docKey: act.docKey }"
+                    >{{ act.label }}</el-dropdown-item>
+                    <el-dropdown-item v-if="can('fa:delete')" :command="{ act: 'delete' }" divided>删除</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </template>
           </MobileRecordList>
           <MobileActionBar
@@ -259,30 +308,22 @@
             </el-form>
 
             <el-table :data="pagedInvDocs" style="width: 100%">
-              <el-table-column prop="docNo" label="单据编号" width="130" fixed>
+              <el-table-column prop="docNo" label="单据编号" width="120">
                 <template #default="{ row }">
                   <el-link type="primary" :underline="false" @click="openCheckList(row)">{{ row.docNo }}</el-link>
                 </template>
               </el-table-column>
-              <el-table-column prop="name" label="盘点名称" min-width="160" show-overflow-tooltip />
-              <el-table-column label="所属公司" min-width="180" show-overflow-tooltip>
+              <el-table-column prop="name" label="盘点名称" min-width="130" show-overflow-tooltip />
+              <el-table-column label="所属公司" min-width="100" show-overflow-tooltip>
                 <template #default="{ row }">{{ orgStore.companyName(row.companyId) || row.companyId || '' }}</template>
               </el-table-column>
-              <el-table-column prop="createTime" label="创建时间" width="160" sortable><template #default="{ row }">{{ formatDateTime(row.createTime) }}</template></el-table-column>
-              <el-table-column label="完结时间" width="160">
-                <template #default="{ row }">{{ row.finishTime ? formatDateTime(row.finishTime) : '-' }}</template>
-              </el-table-column>
-              <el-table-column label="资产盘点进展" width="110" align="center">
+              <el-table-column prop="createTime" label="创建时间" width="140" sortable><template #default="{ row }">{{ formatDateTime(row.createTime) }}</template></el-table-column>
+              <el-table-column label="资产盘点进展" width="100" align="center">
                 <template #default="{ row }">
                   <span class="frac-chip">{{ invItemDone(row) }}/{{ row.items.length }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="员工盘点进展" width="110" align="center">
-                <template #default="{ row }">
-                  <span class="frac-chip">{{ invEmpDone(row) }}/{{ row.counters.length }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="盘点差异" width="160" align="center">
+              <el-table-column label="盘点差异" width="130" align="center">
                 <template #default="{ row }">
                   <el-tag v-if="invDiffOf(row).surplus" type="primary" size="small" effect="plain">盈 {{ invDiffOf(row).surplus }}</el-tag>
                   <el-tag v-if="invDiffOf(row).loss" type="danger" size="small" effect="plain" style="margin-left:4px">亏 {{ invDiffOf(row).loss }}</el-tag>
@@ -290,25 +331,43 @@
                   <span v-if="!invDiffOf(row).total" style="color:#909399">-</span>
                 </template>
               </el-table-column>
-              <el-table-column label="备注" min-width="140" show-overflow-tooltip>
-                <template #default="{ row }">{{ row.remark || '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="status" label="盘点单状态" width="140">
+              <el-table-column prop="status" label="盘点单状态" width="100">
                 <template #default="{ row }">
                   <el-tag :type="invStatusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="380" fixed="right">
+              <el-table-column label="审批操作" width="92">
                 <template #default="{ row }">
-                  <el-button link type="primary" size="small" @click="openCheckList(row)">盘点清单</el-button>
-                  <el-button v-if="can('fa:inventory') && isDocEditable(row)" link type="success" size="small" @click="openScanPage(row)">扫码盘点</el-button>
-                  <el-button link type="primary" size="small" @click="openCounters(row)">盘点员</el-button>
-                  <el-button link type="primary" size="small" @click="viewDocApproval(row)">审批信息</el-button>
-                  <el-button v-if="canSubmitInvDoc(row)" link type="primary" size="small" @click="submitInvDoc(row)">提交</el-button>
-                  <el-button v-if="canApproveInvDoc(row)" link type="success" size="small" @click="approveInvDoc(row)">通过</el-button>
-                  <el-button v-if="canApproveInvDoc(row)" link type="danger" size="small" @click="rejectInvDoc(row)">驳回</el-button>
-                  <el-button v-if="can('fa:inventory') && isDocEditable(row)" link type="primary" size="small" @click="openDocDialog(row)">修改</el-button>
-                  <el-button v-if="can('fa:inventory') && canDeleteInvDoc(row)" link type="danger" size="small" @click="deleteInvDoc(row)">删除</el-button>
+                  <el-dropdown
+                    trigger="click"
+                    @command="action => onInvApprovalCommand(action, row)"
+                  >
+                    <el-button link type="primary" size="small">审批<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item v-if="canSubmitInvDoc(row)" command="submit">提交</el-dropdown-item>
+                        <el-dropdown-item v-if="canApproveInvDoc(row)" command="approve">通过</el-dropdown-item>
+                        <el-dropdown-item v-if="canApproveInvDoc(row)" command="reject">驳回</el-dropdown-item>
+                        <el-dropdown-item command="info">审批信息</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="92">
+                <template #default="{ row }">
+                  <el-dropdown trigger="click" @command="cmd => onInvMenuCommand(cmd, row)">
+                    <el-button link type="primary" size="small">操作<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="list">盘点清单</el-dropdown-item>
+                        <el-dropdown-item v-if="can('fa:inventory') && isDocEditable(row)" command="scan">扫码盘点</el-dropdown-item>
+                        <el-dropdown-item command="counters">盘点员</el-dropdown-item>
+                        <el-dropdown-item v-if="can('fa:inventory') && isDocEditable(row)" command="edit">修改</el-dropdown-item>
+                        <el-dropdown-item v-if="can('fa:inventory') && canDeleteInvDoc(row)" command="delete" divided>删除</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </template>
               </el-table-column>
             </el-table>
@@ -369,11 +428,18 @@
                 <el-tag :type="planStatusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="230" fixed="right">
+            <el-table-column label="操作" width="92">
               <template #default="{ row }">
-                <el-button link type="primary" size="small" :disabled="row.status === 'PROCESSING' || row.status === 'DONE'" @click="createDocFromPlan(row)">生成盘点单</el-button>
-                <el-button v-if="can('fa:export')" link type="primary" size="small" @click="exportInventory(row)">报表下载</el-button>
-                <el-button v-if="can('fa:inventory')" link type="danger" size="small" @click="deletePlan(row)">删除</el-button>
+                <el-dropdown trigger="click" @command="cmd => onPlanMenuCommand(cmd, row)">
+                  <el-button link type="primary" size="small">操作<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="create" :disabled="row.status === 'PROCESSING' || row.status === 'DONE'">生成盘点单</el-dropdown-item>
+                      <el-dropdown-item v-if="can('fa:export')" command="export">报表下载</el-dropdown-item>
+                      <el-dropdown-item v-if="can('fa:inventory')" command="delete" divided>删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
             </el-table-column>
           </el-table>
@@ -541,7 +607,7 @@
         type="info"
         show-icon
         :closable="false"
-        title="此处是「资产登记」：填完即在台账建卡并直接置为「空闲」可用，不生成入库单。账外 / 盘盈资产的实物入库请到「入库/验收」页签办理 WF1 验收。"
+        title="新增资产将先建账为「待入库」，并自动生成入库单提交 WF1 入库验收；仓管验收、资产管理员复核均通过后，资产才转为「空闲」可用。资产编号由系统自动生成。"
         style="margin-bottom:12px"
       />
       <el-form :model="assetForm" label-width="120px">
@@ -560,7 +626,13 @@
           </el-col>
           <el-col :span="8">
             <el-form-item label="资产编号">
-              <el-input v-model="assetForm.code" maxlength="50" show-word-limit placeholder="不填则自动生成" />
+              <el-input
+                v-model="assetForm.code"
+                maxlength="50"
+                show-word-limit
+                :disabled="!assetEditId"
+                :placeholder="assetEditId ? '编辑时保留原编号' : '由系统自动生成，无需填写'"
+              />
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -824,6 +896,7 @@
       :doc="approvalDoc"
       doc-key="inventory"
       :ctx="approvalCtx"
+      :extra-items="approvalExtraItems"
       @act="onApprovalAct"
     />
 
@@ -834,6 +907,17 @@
       :doc-key="recordApprovalDocKey"
       :assets="fixedAssetStore.assets"
       readonly
+    />
+
+    <!-- 资产台账行的「审批」入口：展示该资产关联在途单据的环节/轨迹并执行审批 -->
+    <DocApprovalDialog
+      v-model="assetDocApprovalVisible"
+      :doc="assetDocApprovalDoc"
+      :doc-key="assetDocApprovalDoc?._docKey || 'inbound'"
+      :biz-type="assetDocApprovalDoc?._bizType || 'INBOUND'"
+      :ctx="assetDocApprovalDoc ? assetApproval.ctxOf(assetDocApprovalDoc) : {}"
+      :assets="fixedAssetStore.assets"
+      @act="onAssetDocApprovalAct"
     />
 
     <el-dialog v-model="wizardVisible" title="新增盘点" width="760px" top="6vh">
@@ -1133,7 +1217,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, ArrowLeft, ArrowDown, Picture } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1191,6 +1275,7 @@ function statusText(status) {
   return status
 }
 import { useCollection } from '../../composables/useCollection'
+import { useAssetApproval } from '../../composables/useAssetApproval'
 import { dataService, COLLECTION } from '../../services'
 import { useAppStore } from '../../store/app'
 import MobileFilterPanel from '../../components/mobile/MobileFilterPanel.vue'
@@ -1203,22 +1288,8 @@ const fixedAssetStore = useFixedAssetStore()
 const userStore = useUserStore()
 const appStore = useAppStore()
 
-/** 手机卡片只放核心字段，其余字段由页面已有的资产详情抽屉承载 */
+/** PC 台账与手机卡片共用同一组核心字段，其余字段由页面已有的资产详情抽屉承载 */
 const mobileCardColumns = toMobileColumns(columnsOf('/fixed-assets'))
-const mobileDetailColumns = [
-  { prop: 'code', label: '资产编号' },
-  { prop: 'name', label: '资产名称' },
-  { prop: 'type', label: '资产类型' },
-  { prop: 'brand', label: '品牌' },
-  { prop: 'model', label: '型号' },
-  { prop: 'location', label: '存放地点' },
-  { prop: 'original', label: '资产原值(元)', type: 'num', formatter: (r, v) => `¥${Number(v || 0).toLocaleString()}` },
-  { prop: 'net', label: '资产净值(元)', type: 'num', formatter: (r, v) => `¥${Number(v || 0).toLocaleString()}` },
-  { prop: 'user', label: '使用人员' },
-  { prop: 'dept', label: '使用部门' },
-  { prop: 'purchaseDate', label: '购(建)时间' },
-  { prop: 'status', label: '资产状态', type: 'tag', tagType: row => assetStatusType(row.status) }
-]
 /** 各单据类型的单号前缀 */
 const dispatchPrefix = { alloc: 'FP', back: 'TK' }
 /** 信息更正（BG）子签已下架：台账字段直接在固定资产列表「修改」里改 */
@@ -1242,6 +1313,7 @@ const INV_BIZ = 'INVENTORY'
 const orgStore = useOrgStore()
 const companyScope = useCompanyScopeStore()
 const approvalStore = useApprovalStore()
+const assetApproval = useAssetApproval()
 const route = useRoute()
 const router = useRouter()
 
@@ -1368,6 +1440,8 @@ onMounted(() => {
   // 流程配置与审批轨迹：盘点单的「当前环节 / 通过 / 驳回」按钮要靠它算，
   // 没有流程配置时按钮恒不显示（审批人只能看到单据却批不了）。
   if (can('wm:todo') || can('sys:workflow')) approvalStore.load().catch(() => {})
+  // 台账行的「审批」入口要按 assetId 找关联在途单据，需加载 8 类固资单据；无 fa:view 时单据读不到，直接跳过
+  if (can('fa:view')) assetApproval.load().catch(() => {})
 })
 // 折旧台账是后端产物，进入页签时按当前期间拉取；报表仅折旧执行角色需要
 onMounted(() => {
@@ -1378,6 +1452,11 @@ watch(activeTab, tab => {
   if (tab !== 'depreciation') return
   loadDepreciationPlan()
   if (can('fa:depreciation')) depreciationReportCol.load()
+})
+// 从工作台等页面切回本页时刷新在途单据快照：审批状态可能已被别处推进，
+// 否则台账「审批操作」列会停留在进入页面时的旧数据。
+onActivated(() => {
+  if (can('fa:view')) assetApproval.load(true).catch(() => {})
 })
 // 同页面内通过 query 切换页签时也要响应（工作台"去处理"跳转）
 watch(() => route.query, applyDeepLink)
@@ -2658,6 +2737,37 @@ function invCtx(doc) {
   return { amount: 0, hasDiff }
 }
 
+/** 盘点单专属详情：员工盘点进展从列表收敛到审批弹窗 */
+const approvalExtraItems = computed(() => {
+  const d = approvalDoc.value
+  if (!d) return []
+  return [{ label: '员工盘点进展', value: `${invEmpDone(d)}/${d.counters?.length || 0}` }]
+})
+
+/** 盘点单审批下拉：与平铺按钮同一执行链 */
+function onInvApprovalCommand(action, row) {
+  if (action === 'submit') submitInvDoc(row)
+  else if (action === 'approve') approveInvDoc(row)
+  else if (action === 'reject') rejectInvDoc(row)
+  else if (action === 'info') viewDocApproval(row)
+}
+
+/** 盘点单操作下拉：集中分发 */
+function onInvMenuCommand(cmd, row) {
+  if (cmd === 'list') openCheckList(row)
+  else if (cmd === 'scan') openScanPage(row)
+  else if (cmd === 'counters') openCounters(row)
+  else if (cmd === 'edit') openDocDialog(row)
+  else if (cmd === 'delete') deleteInvDoc(row)
+}
+
+/** 盘点计划操作下拉 */
+function onPlanMenuCommand(cmd, row) {
+  if (cmd === 'create') createDocFromPlan(row)
+  else if (cmd === 'export') exportInventory(row)
+  else if (cmd === 'delete') deletePlan(row)
+}
+
 function viewDocApproval(row) {
   approvalDoc.value = row
   approvalCtx.value = invCtx(row)
@@ -2749,6 +2859,80 @@ async function onApprovalAct({ action, comment, targetUserId }) {
   if (res.ok && !isCollabAction(action)) approvalVisible.value = false
 }
 
+// ---------------- 台账行级审批：按资产打开关联在途单据 ----------------
+
+const assetDocApprovalVisible = ref(false)
+const assetDocApprovalDoc = ref(null)
+
+/** 从资产行打开某张在途单据的审批信息（环节 + 轨迹 + 可执行的审批动作） */
+function openAssetDocApproval(doc) {
+  assetDocApprovalDoc.value = doc
+  assetDocApprovalVisible.value = true
+}
+
+/**
+ * 台账单据审批动作：全部交给 assetApproval.run（内部 runApproval 与业务页签同源）。
+ * 驳回走意见弹窗；协作类动作保留弹窗，其余动作成功后关闭。
+ */
+async function onAssetDocApprovalAct({ action, comment, targetUserId }) {
+  const doc = assetDocApprovalDoc.value
+  if (!doc) return
+  const res = await assetApproval.run(doc, action, comment, targetUserId)
+  if (res.ok) {
+    ElMessage.success(res.message)
+    // runApproval 已统一重拉台账；协作类动作不改变单据状态，弹窗保持打开便于继续加签/转办
+    if (!isCollabAction(action)) assetDocApprovalVisible.value = false
+  } else {
+    ElMessage.error(res.message)
+  }
+}
+
+/** 审批下拉项：info 打开审批信息弹窗，其余动作走同一条快捷执行链 */
+function onAssetApprovalCommand(cmd) {
+  if (!cmd || !cmd.doc) return
+  if (cmd.action === 'info') openAssetDocApproval(cmd.doc)
+  else doAssetDocAction(cmd.doc, cmd.action)
+}
+
+/** 操作下拉项：修改 / 二维码 / 发起业务 / 删除，集中分发避免每个菜单项写内联处理器 */
+function onAssetMenuCommand(cmd, row) {
+  if (!cmd) return
+  if (cmd.act === 'edit') openAssetDialog(row)
+  else if (cmd.act === 'qr') downloadAssetQr(row)
+  else if (cmd.act === 'biz') startAssetAction(cmd.docKey, row)
+  else if (cmd.act === 'delete') deleteAsset(row)
+}
+
+/**
+ * 台账「审批操作」列的快捷按钮：与 DocApprovalDialog 内的动作同一执行链。
+ * 驳回必须填意见，撤销二次确认，避免误点终态化单据。
+ */
+async function doAssetDocAction(doc, action) {
+  let comment = ''
+  if (action === 'submit') comment = '提交审批申请'
+  else if (action === 'approve') comment = '同意'
+  else if (action === 'reject') {
+    try {
+      const { value } = await ElMessageBox.prompt('请填写驳回意见', '驳回审批', {
+        inputValidator: v => (v && v.trim() ? true : '驳回必须填写意见')
+      })
+      comment = value.trim()
+    } catch {
+      return
+    }
+  } else if (action === 'revoke') {
+    try {
+      await ElMessageBox.confirm(`确认撤销单据 ${doc.code} 的审批？撤销后只能由发起人重新提交。`, '撤销审批', { type: 'warning' })
+    } catch {
+      return
+    }
+    comment = '撤销审批'
+  }
+  const res = await assetApproval.run(doc, action, comment)
+  if (res.ok) ElMessage.success(res.message)
+  else ElMessage.error(res.message)
+}
+
 const locationOptions = ref(['总部办公楼1层', '总部办公楼2层', '总部办公楼3层', '仓库A区', '仓库B区', '车库', '数据中心机房'])
 
 /**
@@ -2776,25 +2960,30 @@ function rememberLocation(value) {
 const assetList = computed(() => fixedAssetStore.assetLedger)
 
 const assetSearch = reactive({ keyword: '', user: '', type: '', status: '', company: '' })
+// 排序独立存放：不放进 assetSearch，避免被 activeFilterCount 误算成筛选条件
+const assetSortBy = ref('createTime')
 const activeFilterCount = computed(() =>
   Object.values(assetSearch).filter(Boolean).length
 )
 const assetPage = ref(1)
 const assetPageSize = ref(15)
 watch(assetSearch, () => { assetPage.value = 1 }, { deep: true })
+watch(assetSortBy, () => { assetPage.value = 1 })
 // 顶栏切换视角后台账会整体重载，页码需归零，否则停在越界页显示空表
 watch(() => companyScope.effectiveCompanyId, () => { assetPage.value = 1 })
 
 const filteredAssetList = computed(() => {
   const name = (assetSearch.user || '').trim()
+  const kw = (assetSearch.keyword || '').trim()
   // 分类下拉的 value 是编码（如 ELECTRONIC），而台账视图的 a.type 是中文标签（电子设备）。
   // 统一归一化到编码再比，并同时兼容数据里直接存中文的情况，避免口径不一致导致筛选恒为空。
   const typeCode = assetSearch.type ? codeOf('ASSET_CATEGORY', assetSearch.type) : ''
   const typeLabel = assetSearch.type ? labelOf('ASSET_CATEGORY', typeCode || assetSearch.type) : ''
-  // 默认按创建时间倒序：新录入资产排最前；购置日期为空的新增资产不会沉到列表末尾被误判为未保存。
-  // 购(建)时间列保留 sortable，需要时点表头即可按购置日期排序。
+  // 排序方式由筛选栏切换：默认创建时间倒序（新录入排最前），也可按购置时间倒序。
+  // 品牌/型号已移入详情，故关键字搜索一并覆盖这两列，避免移走后查不到。
   return assetList.value.filter(a =>
-    (!assetSearch.keyword || a.code.includes(assetSearch.keyword) || a.name.includes(assetSearch.keyword)) &&
+    (!kw || a.code.includes(kw) || a.name.includes(kw) ||
+      String(a.brand || '').includes(kw) || String(a.model || '').includes(kw)) &&
     // user 是台账视图解析出的姓名；若 org-users 不可读导致姓名为空，退化为按使用人 ID 匹配
     (!name || String(a.user || '').includes(name) || String(a.userId || '').includes(name)) &&
     (!assetSearch.company || a.companyId === assetSearch.company) &&
@@ -2803,7 +2992,7 @@ const filteredAssetList = computed(() => {
       a.type === (typeLabel || assetSearch.type) ||
       a.type === assetSearch.type) &&
     (!assetSearch.status || a.statusCode === assetSearch.status || matchStatus(a, assetSearch.status))
-  ).sort(byDateDesc('createTime'))
+  ).sort(byDateDesc(assetSortBy.value))
 })
 
 const pagedAssetList = computed(() => {
@@ -2815,6 +3004,7 @@ const assetTotal = computed(() => filteredAssetList.value.length)
 
 function resetAssetSearch() {
   Object.assign(assetSearch, { keyword: '', user: '', type: '', status: '', company: '' })
+  assetSortBy.value = 'createTime'
   assetPage.value = 1
 }
 
@@ -2885,29 +3075,80 @@ async function submitAssetDialog() {
       ElMessage.success('资产已保存')
       return
     }
+    // 2026-12-10 口径变更：新增资产 = 建账待入库，必须经 WF1 入库审批通过后才转 IDLE。
+    // 流程：建卡(PENDING_INBOUND) → 建入库单(DRAFT) → 提交审批(PROCESSING)。
+    // 复用既有 WF1 与 syncAssetLedger(INBOUND)，不在前端改资产状态。
+    if (!approvalStore.loaded) await approvalStore.load().catch(() => {})
+    const companyId = assetForm.company || companyOptionList.value[0]?.id || ''
+    const failed = []
+    const inboundCodes = []
     for (let i = 0; i < assetForm.quantity; i++) {
-      const code = assetForm.code
-        ? (assetForm.quantity > 1 ? `${assetForm.code}-${i + 1}` : assetForm.code)
-        : undefined
-      await fixedAssetStore.addAsset({
-        name: assetForm.quantity > 1 ? `${assetForm.name}#${i + 1}` : assetForm.name,
-        category: assetForm.type,
-        code,
-        brand: assetForm.brand,
-        model: assetForm.model,
-        companyId: assetForm.company || companyOptionList.value[0]?.id || '',
-        location: assetForm.location || locationOptions.value[0],
-        purchaseDate: assetForm.purchaseDate,
-        amount: assetForm.amount,
-        inboundDate: assetForm.inboundDate,
-        depreciate: assetForm.depreciate,
-        original: assetForm.depreciate && assetForm.original ? assetForm.original : assetForm.amount,
-        purchaseMode: assetForm.purchaseMode,
-        leaseMonths: assetForm.purchaseMode === 'LEASE' ? assetForm.leaseMonths : null
-      })
+      const name = assetForm.quantity > 1 ? `${assetForm.name}#${i + 1}` : assetForm.name
+      let created
+      try {
+        // 不传 code：服务端按 sys.asset.code.prefix + 年份 + 全表最大序号生成（mock 由 store 兜底）
+        created = await fixedAssetStore.addAsset({
+          name,
+          category: assetForm.type,
+          brand: assetForm.brand,
+          model: assetForm.model,
+          companyId,
+          location: assetForm.location || locationOptions.value[0],
+          purchaseDate: assetForm.purchaseDate,
+          amount: assetForm.amount,
+          inboundDate: assetForm.inboundDate,
+          depreciate: assetForm.depreciate,
+          original: assetForm.depreciate && assetForm.original ? assetForm.original : assetForm.amount,
+          purchaseMode: assetForm.purchaseMode,
+          leaseMonths: assetForm.purchaseMode === 'LEASE' ? assetForm.leaseMonths : null
+        })
+      } catch (e) {
+        failed.push(`${name}：建卡失败（${e?.message || '未知错误'}）`)
+        continue
+      }
+      try {
+        const docCode = genDocNo('RK', inboundCodes)
+        inboundCodes.push(docCode)
+        const doc = await dataService.create(`${COLLECTION.docListPrefix}-inbound`, {
+          name: `${name}入库`,
+          companyId,
+          assetId: created.id,
+          code: docCode,
+          creatorId: userStore.user?.id || '',
+          createTime: new Date().toISOString(),
+          finishTime: '',
+          remark: '新增资产入库验收',
+          status: 'DRAFT'
+        })
+        const res = await runApproval({
+          doc,
+          docKey: 'inbound',
+          bizType: 'INBOUND',
+          action: 'submit',
+          comment: '新增资产提交入库验收',
+          ctx: { amount: Number(created.original || created.amount || 0), hasDiff: false },
+          flows: approvalStore.flows,
+          approvals: approvalStore.approvals,
+          assets: fixedAssetStore.assets,
+          saveDoc: async next => {
+            Object.assign(doc, next)
+            await dataService.update(`${COLLECTION.docListPrefix}-inbound`, doc.id, doc)
+          },
+          saveApproval: row => approvalStore.addApproval(row)
+        })
+        if (!res.ok) failed.push(`${name}：${res.message || '提交审批失败'}`)
+      } catch (e) {
+        failed.push(`${name}：建单/提交失败（${e?.message || '未知错误'}）`)
+      }
     }
     assetPage.value = 1
-    ElMessage.success(`已新增 ${assetForm.quantity} 条资产`)
+    // 刚生成的入库单要立刻出现在台账「审批操作」列，必须刷新按 assetId 聚合的在途单据快照
+    await assetApproval.load(true).catch(() => {})
+    if (failed.length) {
+      ElMessage.warning(`部分资产未完成入库申请：\n${failed.join('\n')}\n可在「入库/验收」页签找到草稿单据继续处理`)
+    } else {
+      ElMessage.success(`已提交 ${assetForm.quantity} 条资产的入库验收申请，审批通过后转为可用`)
+    }
   })
   if (!ok) return
   assetDialogVisible.value = false
