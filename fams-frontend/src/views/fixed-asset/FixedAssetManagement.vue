@@ -2791,6 +2791,8 @@ const filteredAssetList = computed(() => {
   // 统一归一化到编码再比，并同时兼容数据里直接存中文的情况，避免口径不一致导致筛选恒为空。
   const typeCode = assetSearch.type ? codeOf('ASSET_CATEGORY', assetSearch.type) : ''
   const typeLabel = assetSearch.type ? labelOf('ASSET_CATEGORY', typeCode || assetSearch.type) : ''
+  // 默认按创建时间倒序：新录入资产排最前；购置日期为空的新增资产不会沉到列表末尾被误判为未保存。
+  // 购(建)时间列保留 sortable，需要时点表头即可按购置日期排序。
   return assetList.value.filter(a =>
     (!assetSearch.keyword || a.code.includes(assetSearch.keyword) || a.name.includes(assetSearch.keyword)) &&
     // user 是台账视图解析出的姓名；若 org-users 不可读导致姓名为空，退化为按使用人 ID 匹配
@@ -2801,7 +2803,7 @@ const filteredAssetList = computed(() => {
       a.type === (typeLabel || assetSearch.type) ||
       a.type === assetSearch.type) &&
     (!assetSearch.status || a.statusCode === assetSearch.status || matchStatus(a, assetSearch.status))
-  ).sort(byDateDesc('purchaseDate'))
+  ).sort(byDateDesc('createTime'))
 })
 
 const pagedAssetList = computed(() => {
