@@ -125,7 +125,6 @@ const router = useRouter()
 const userStore = useUserStore()
 const orgStore = useOrgStore()
 const workbench = useWorkbenchStore()
-const approvalStore = useApprovalStore()
 const notifyStore = useNotifyStore()
 
 const can = code => userStore.can(code)
@@ -181,7 +180,9 @@ function scrollTo(id) {
 onMounted(async () => {
   // 待办聚合与流程读取都要求 wm:todo；无该权限时只渲染静态骨架，避免 403
   const jobs = [orgStore.loadAll({ withUsers: can('org:user') || can('wm:todo') })]
-  if (can('wm:todo')) jobs.push(workbench.load(), approvalStore.load())
+  // 进入工作台时强制刷新：外部柳讯落账/切换页面后，缓存中的单据与审批记录会过期。
+  // workbench.load(true) 内部已强制刷新 approvalStore，避免重复请求。
+  if (can('wm:todo')) jobs.push(workbench.load(true))
   await Promise.all(jobs)
   stampUpdated()
   if (!can('wm:alert') && can('wm:message')) sideTab.value = 'message'
