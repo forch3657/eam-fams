@@ -66,7 +66,16 @@
           <el-input v-model="form.key" placeholder="如 sys.rent.warn.days" />
         </el-form-item>
         <el-form-item label="参数值" required>
-          <el-input v-model="form.value" placeholder="请输入参数值" />
+          <el-select
+            v-if="isApprovalSwitchKey(form.key)"
+            v-model="form.value"
+            style="width:100%"
+            placeholder="请选择参数值"
+          >
+            <el-option label="true（启用）" value="true" />
+            <el-option label="false（停用）" value="false" />
+          </el-select>
+          <el-input v-else v-model="form.value" placeholder="请输入参数值" />
         </el-form-item>
         <el-form-item label="参数类型">
           <el-select v-model="form.type" style="width:100%">
@@ -134,24 +143,17 @@ const openEdit = row => {
   form.value = row ? { ...row } : { name: '', key: '', value: '', type: '自定义', remark: '' }
   showEdit.value = true
 }
-// 审批方式双开关：至少一个为 true，不允许全关（否则单据无人审批也能落账）
+// 审批方式双开关 → 三种执行模式（P1 语义）：
+// 仅内部开=INTERNAL；柳讯开（内部可开可关）=LIUXUN 优先；两个都关=NONE 无需审批。
+// 四种布尔组合都合法，设置页不拦截；非 INTERNAL 的提交路由在 P2 开放。
 const APPROVAL_SWITCH_KEYS = ['sys.approval.internal.enabled', 'sys.approval.liuxun.enabled']
-const isSwitchOn = v => String(v ?? '').trim().toLowerCase() === 'true'
 
-/** 按「本次保存后的状态」校验双开关，返回错误文案或空串 */
+/** 审批开关参数值用下拉，避免把 true/false 输错成其它字符串。 */
+const isApprovalSwitchKey = key => APPROVAL_SWITCH_KEYS.includes(key)
+
+/** 当前四种组合均为合法配置，保留函数便于后续加约束时统一入口。 */
 const approvalSwitchError = () => {
   if (!APPROVAL_SWITCH_KEYS.includes(form.value.key)) return ''
-  // 用当前行数据推算保存后的值：编辑中的键用表单值，另一个键取表里现有值
-  const after = {}
-  APPROVAL_SWITCH_KEYS.forEach(k => {
-    const row = rows.value.find(r => r.key === k)
-    after[k] = row ? row.value : (k === 'sys.approval.internal.enabled' ? 'true' : 'false')
-  })
-  after[form.value.key] = form.value.value
-  if (!APPROVAL_SWITCH_KEYS.some(k => isSwitchOn(after[k]))) {
-    return '内部审批与柳讯审批不能同时关闭，请至少启用一种审批方式'
-  }
-  // 柳讯开关可配置，但对接未就绪时由后端在提交时拦截（见 docs/柳讯审批对接工作文档.md）
   return ''
 }
 

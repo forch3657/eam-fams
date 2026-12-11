@@ -15,47 +15,41 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 审批方式双开关守卫验收（柳讯审批对接前置能力）：
- * - 双开关至少一个为 true；
- * - 柳讯开关开但对接未就绪时拦截；
- * - 参数缺失兜底为内置审批启用。
+ * 审批模式四态解析验收（P1）：
+ * - 仅内部开 → INTERNAL；
+ * - 柳讯开（内部可开可关）→ LIUXUN，柳讯优先；
+ * - 两个都关 → NONE；
+ * - 参数缺失 → 内部开、柳讯关；
+ * - P1 提交路由只放行 INTERNAL，非内部模式明确拦截，避免静默走内置 WF。
  */
 class P20ApprovalModeGuardTest {
 
     @Test
-    void internalOnlyIsAllowed() {
-        assertDoesNotThrow(() -> ApprovalModeGuard.assertSubmittable(true, false, false));
+    void internalOnlyResolvesInternal() {
+        assertEquals(ApprovalModeGuard.Mode.INTERNAL,
+                ApprovalModeGuard.resolve(true, false));
     }
 
     @Test
-    void bothOffIsRejected() {
-        ApiException e = assertThrows(ApiException.class,
-                () -> ApprovalModeGuard.assertSubmittable(false, false, false));
-        assertEquals(400, e.getCode());
-        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().contains("至少启用一种审批方式"));
+    void liuxunOnlyResolvesLiuxun() {
+        assertEquals(ApprovalModeGuard.Mode.LIUXUN,
+                ApprovalModeGuard.resolve(false, true));
     }
 
     @Test
-    void liuxunOnButNotReadyIsRejected() {
-        ApiException e = assertThrows(ApiException.class,
-                () -> ApprovalModeGuard.assertSubmittable(false, true, false));
-        assertEquals(400, e.getCode());
-        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().contains("柳讯审批对接尚未启用"));
+    void bothOnResolvesLiuxunPriority() {
+        assertEquals(ApprovalModeGuard.Mode.LIUXUN,
+                ApprovalModeGuard.resolve(true, true));
     }
 
     @Test
-    void liuxunOnAndReadyIsAllowed() {
-        assertDoesNotThrow(() -> ApprovalModeGuard.assertSubmittable(false, true, true));
-    }
-
-    @Test
-    void bothOnWithReadyUsesLiuxunAllowed() {
-        assertDoesNotThrow(() -> ApprovalModeGuard.assertSubmittable(true, true, true));
+    void bothOffResolvesNone() {
+        assertEquals(ApprovalModeGuard.Mode.NONE,
+                ApprovalModeGuard.resolve(false, false));
     }
 
     @Test
@@ -63,19 +57,38 @@ class P20ApprovalModeGuardTest {
         GenericService service = mock(GenericService.class);
         when(service.list(anyString(), any())).thenReturn(new ArrayList<>());
         ApprovalModeGuard guard = new ApprovalModeGuard(service);
-        // 参数为空：默认内部审批开、柳讯关 → 可提交
-        assertDoesNotThrow(() -> guard.assertSubmittable());
+        assertEquals(ApprovalModeGuard.Mode.INTERNAL, guard.currentMode());
+        assertDoesNotThrow(guard::assertSubmittable);
     }
 
     @Test
-    void readsBothOffFromParamsAndRejects() {
+    void readsBothOffResolvesNoneAndBlocksP1Submit() {
         GenericService service = mock(GenericService.class);
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.add(param(ApprovalModeGuard.PARAM_INTERNAL, "false"));
         rows.add(param(ApprovalModeGuard.PARAM_LIUXUN, "false"));
         when(service.list(anyString(), any())).thenReturn(rows);
         ApprovalModeGuard guard = new ApprovalModeGuard(service);
-        assertThrows(ApiException.class, () -> guard.assertSubmittable());
+        assertEquals(ApprovalModeGuard.Mode.NONE, guard.currentMode());
+
+        ApiException e = assertThrows(ApiException.class, guard::assertSubmittable);
+        assertEquals(400, e.getCode());
+        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().contains("尚未启用提交路由"));
+    }
+
+    @Test
+    void readsLiuxunPriorityAndBlocksP1Submit() {
+        GenericService service = mock(GenericService.class);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        rows.add(param(ApprovalModeGuard.PARAM_INTERNAL, "true"));
+        rows.add(param(ApprovalModeGuard.PARAM_LIUXUN, "true"));
+        when(service.list(anyString(), any())).thenReturn(rows);
+        ApprovalModeGuard guard = new ApprovalModeGuard(service);
+        assertEquals(ApprovalModeGuard.Mode.LIUXUN, guard.currentMode());
+
+        ApiException e = assertThrows(ApiException.class, guard::assertSubmittable);
+        assertEquals(400, e.getCode());
+        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().contains("尚未启用提交路由"));
     }
 
     private static Map<String, Object> param(String key, String value) {

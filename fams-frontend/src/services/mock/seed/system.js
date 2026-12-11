@@ -42,9 +42,9 @@ const SEED_PARAMS = [
   { id: 'SP08', name: '盘点终端心跳超时(分钟)', key: 'sys.terminal.heartbeat', value: '5', type: 'CUSTOM', remark: '盘点终端超过该时间未心跳视为离线', ...AUDIT('2026-03-01T09:10:00', '2026-10-13T13:45:00') },
   { id: 'SP09', name: '审批滞留超时天数', key: 'sys.approval.timeout.days', value: '5', type: 'CUSTOM', remark: '单据在审批中停留超过该天数仍未处理，工作台预警中心提示', ...AUDIT('2026-03-01T09:15:00', '2026-10-12T09:15:00') },
   { id: 'SP10', name: '驳回重提期限(天)', key: 'sys.approval.reject.retryDays', value: '3', type: 'CUSTOM', remark: '单据被驳回后超过该天数未重新提交，工作台预警中心提示', ...AUDIT('2026-03-01T09:20:00', '2026-10-11T09:20:00') },
-  // 审批方式双开关：保存时强制至少一个为 true，不允许全关（柳讯审批对接预置）
-  { id: 'SP12', name: '启用内部审批', key: 'sys.approval.internal.enabled', value: 'true', type: 'SYSTEM', remark: '是否启用系统内置审批流；与柳讯审批开关至少一个为 true', ...AUDIT('2026-12-07T10:00:00', '2026-12-07T10:00:00') },
-  { id: 'SP13', name: '启用柳讯审批', key: 'sys.approval.liuxun.enabled', value: 'false', type: 'SYSTEM', remark: '是否启用柳讯审批；对接未就绪时开启会在提交时拦截；与内部审批开关至少一个为 true', ...AUDIT('2026-12-07T10:00:00', '2026-12-07T10:00:00') }
+  // 审批方式双开关 → INTERNAL / LIUXUN / NONE（P1 语义，柳讯优先）
+  { id: 'SP12', name: '启用内部审批', key: 'sys.approval.internal.enabled', value: 'true', type: 'SYSTEM', remark: '是否启用系统内置审批流；仅内部开=INTERNAL，与柳讯同时开时柳讯优先', ...AUDIT('2026-12-07T10:00:00', '2026-12-11T00:00:00') },
+  { id: 'SP13', name: '启用柳讯审批', key: 'sys.approval.liuxun.enabled', value: 'false', type: 'SYSTEM', remark: '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', ...AUDIT('2026-12-07T10:00:00', '2026-12-11T00:00:00') }
 ]
 
 // ---------------------------------------------------------------- 工作流程（全局审批流，模块只引用不另存）

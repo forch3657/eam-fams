@@ -244,6 +244,13 @@ export const APPROVE_RESULT = {
   CC: '抄送'
 }
 
+/** 单据审批来源：提交时固化，不随全局配置变化 */
+export const APPROVAL_SOURCE = {
+  INTERNAL: '内部审批',
+  LIUXUN: '柳讯审批',
+  NONE: '无需审批'
+}
+
 /** 盘点终端状态 */
 export const DEVICE_STATUS = {
   ONLINE: '在线',
@@ -332,6 +339,7 @@ export const ENUMS = {
   APPROVE_MODE,
   APPROVE_CONDITION,
   APPROVE_RESULT,
+  APPROVAL_SOURCE,
   DEVICE_STATUS,
   DEVICE_TYPE,
   DEVICE_ABNORMAL_TYPE,
@@ -374,6 +382,7 @@ export const ENUM_DICT_META = [
   { enumName: 'APPROVE_MODE', code: 'approve_mode', name: '审批模式' },
   { enumName: 'APPROVE_CONDITION', code: 'approve_condition', name: '审批触发条件' },
   { enumName: 'APPROVE_RESULT', code: 'approve_result', name: '审批动作结果' },
+  { enumName: 'APPROVAL_SOURCE', code: 'approval_source', name: '审批来源' },
   { enumName: 'MESSAGE_LEVEL', code: 'message_level', name: '消息级别' },
   { enumName: 'DEVICE_STATUS', code: 'device_status', name: '盘点终端状态' },
   { enumName: 'DEVICE_TYPE', code: 'device_type', name: '盘点终端类型' },

@@ -153,6 +153,11 @@
       "TRANSFER": "转办",
       "CC": "抄送"
     },
+    "APPROVAL_SOURCE": {
+      "INTERNAL": "内部审批",
+      "LIUXUN": "柳讯审批",
+      "NONE": "无需审批"
+    },
     "DEVICE_STATUS": {
       "ONLINE": "在线",
       "OFFLINE": "离线",
@@ -311,6 +316,11 @@
       "enumName": "APPROVE_RESULT",
       "code": "approve_result",
       "name": "审批动作结果"
+    },
+    {
+      "enumName": "APPROVAL_SOURCE",
+      "code": "approval_source",
+      "name": "审批来源"
     },
     {
       "enumName": "MESSAGE_LEVEL",

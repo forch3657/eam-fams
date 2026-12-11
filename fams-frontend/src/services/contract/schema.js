@@ -31,6 +31,24 @@ function docFields(extra = {}) {
   }
 }
 
+/**
+ * 柳讯审批外部字段（P1 首批只落在入库单/派发单）。
+ *
+ * 提交时固化 approvalSource；柳讯草稿/流程编号与链接用于回调关联和详情展示。
+ * 字段为可空，历史单据读出来为空串，不影响既有行为。
+ */
+function externalApprovalFields() {
+  return {
+    approvalSource: f.enum('APPROVAL_SOURCE'),
+    externalFlowNo: f.str(),
+    externalDraftId: f.str(),
+    externalDraftUrl: f.str(),
+    externalApprovalUrl: f.str(),
+    externalStatus: f.str(),
+    holdReason: f.str()
+  }
+}
+
 // ---------------------------------------------------------------- 固定资产单据集合清单
 // 必须在下方 ASSETS 契约之前定义：ASSETS 的删除保护规则按此清单展开
 const DOC_LIST_KEYS = ['inbound', 'alloc', 'back', 'borrow', 'transfer', 'repair', 'change', 'dispose']
@@ -1049,7 +1067,9 @@ export const CONTRACT_PATTERNS = [
         createTime: f.date(),
         finishTime: f.date(),
         remark: f.str(),
-        status: f.enum('DOC_STATUS', { required: true })
+        status: f.enum('DOC_STATUS', { required: true }),
+        // P1 首批：入库单/派发单承载柳讯外部审批字段，其余单据待后续阶段扩展
+        ...(biz === 'inbound' || biz === 'alloc' ? externalApprovalFields() : {})
       }
       const refs = [
         { field: 'companyId', collection: 'org-companies' },

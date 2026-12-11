@@ -10,7 +10,8 @@ import { useUserStore } from './src/store/user.js'
 import { useApprovalStore } from './src/store/approval.js'
 import { ENUMS } from './src/constants/enums.js'
 import {
-  DOC_BIZ_TYPE, getFlow, effectiveSteps, currentStep, stepApprovers, runApproval, canApprove
+  DOC_BIZ_TYPE, getFlow, effectiveSteps, currentStep, stepApprovers, runApproval, canApprove,
+  approvalSubmitMode
 } from './src/services/approval.js'
 import { loadSysParams } from './src/services/sysParams.js'
 
@@ -277,46 +278,73 @@ ok(approvalsOfDoc('borrow', doc3.id).some(a => a.result === 'VOID'), '六动作�
 res = await act3('submit')
 ok(!res.ok, '六动作：作废后不应能再提交')
 
-// ---------------------------------------------------------------- 审批方式双开关守卫（柳讯审批前置）
+// ---------------------------------------------------------------- 审批模式三分支提交路由（P2）
 {
   const internalKey = 'sys.approval.internal.enabled'
   const liuxunKey = 'sys.approval.liuxun.enabled'
   const params = await dataService.list('system-params')
   const internalRow = params.find(r => r.key === internalKey)
   const liuxunRow = params.find(r => r.key === liuxunKey)
-  ok(!!internalRow && !!liuxunRow, '双开关：两个参数种子都应存在')
-  eq(internalRow?.value, 'true', '双开关：默认内部审批开')
-  eq(liuxunRow?.value, 'false', '双开关：默认柳讯审批关')
+  ok(!!internalRow && !!liuxunRow, '三分支：两个参数种子都应存在')
 
-  // 造一张独立草稿单据，避免影响前面的流程状态
-  const guardDoc = await dataService.create('fixed-asset-doc-lists-borrow', {
-    code: 'JCTEST9004', name: '审批方式开关测试借出单', companyId: 'C1', assetId: 'A02',
-    creatorId: 'U4', createTime: new Date().toISOString(), finishTime: '', remark: '', status: 'DRAFT'
-  })
-  const guardAct = () => runApproval({
-    doc: guardDoc, docKey: 'borrow', bizType: 'BORROW', action: 'submit', comment: '开关测试',
+  const setMode = async (internal, liuxun) => {
+    await dataService.update('system-params', internalRow.id, { value: String(internal) })
+    await dataService.update('system-params', liuxunRow.id, { value: String(liuxun) })
+    await loadSysParams()
+  }
+  const freshDoc = async (code, docKey = 'borrow', bizType = 'BORROW') => {
+    const doc = await dataService.create(`fixed-asset-doc-lists-${docKey}`, {
+      code, name: '审批模式路由测试单', companyId: 'C1', assetId: 'A02',
+      creatorId: 'U4', createTime: new Date().toISOString(), finishTime: '', remark: '', status: 'DRAFT'
+    })
+    currentDoc = doc
+    return doc
+  }
+  const actOn = (doc, docKey, bizType, action = 'submit') => runApproval({
+    doc, docKey, bizType, action, comment: '路由测试',
     ctx: { amount: 100, hasDiff: false }, flows: approval.flows, approvals,
     saveDoc, saveApproval, assets: mockAssets
   })
 
-  // 全关：直接改参数并重载缓存
-  await dataService.update('system-params', internalRow.id, { value: 'false' })
-  await loadSysParams()
-  res = await guardAct()
-  ok(!res.ok && res.message.includes('至少启用一种审批方式'), '双开关：全关应拦截提交')
+  // 仅内部开 → INTERNAL，走现有 WF，固化来源
+  await setMode(true, false)
+  eq(await approvalSubmitMode(), 'INTERNAL', '三分支：默认应为 INTERNAL')
+  let doc = await freshDoc('JCTEST9005')
+  res = await actOn(doc, 'borrow', 'BORROW')
+  ok(res.ok && doc.status === 'PROCESSING' && doc.approvalSource === 'INTERNAL', '三分支：内部提交应固化 INTERNAL')
+  ok(approvalsOfDoc('borrow', doc.id).some(a => a.result === 'SUBMIT' && a.stepName === '提交申请'), '三分支：内部提交轨迹应保留')
 
-  // 柳讯开、内部关、对接未就绪：仍拦截
-  await dataService.update('system-params', liuxunRow.id, { value: 'true' })
-  await loadSysParams()
-  res = await guardAct()
-  ok(!res.ok && res.message.includes('柳讯审批对接尚未启用'), '双开关：柳讯未就绪应拦截提交')
+  // 两个都关 → NONE，直接完结并留痕
+  await setMode(false, false)
+  eq(await approvalSubmitMode(), 'NONE', '三分支：双关应为 NONE')
+  doc = await freshDoc('JCTEST9006')
+  res = await actOn(doc, 'borrow', 'BORROW')
+  ok(res.ok && doc.status === 'DONE' && doc.approvalSource === 'NONE', '三分支：NONE 应直接完结并固化来源')
+  ok(approvalsOfDoc('borrow', doc.id).some(a => a.result === 'AGREE' && a.stepName === '无需审批直接完结'), '三分支：NONE 应有免审批轨迹')
 
-  // 恢复：内部开、柳讯关，提交应通过
-  await dataService.update('system-params', internalRow.id, { value: 'true' })
-  await dataService.update('system-params', liuxunRow.id, { value: 'false' })
-  await loadSysParams()
-  res = await guardAct()
-  ok(res.ok, '双开关：恢复默认后应可提交 ' + res.message)
+  // 柳讯开、内部关 → LIUXUN，只固化来源并锁定，不生成本地审批步骤
+  await setMode(false, true)
+  eq(await approvalSubmitMode(), 'LIUXUN', '三分支：仅柳讯开应为 LIUXUN')
+  doc = await freshDoc('JCTEST9007', 'alloc', 'DISPATCH')
+  res = await actOn(doc, 'alloc', 'DISPATCH')
+  ok(res.ok && doc.status === 'PROCESSING' && doc.approvalSource === 'LIUXUN', '三分支：柳讯提交应固化来源并锁定')
+  eq(doc.holdReason, 'PENDING_LIUXUN_DRAFT', '三分支：柳讯提交应写占用原因')
+  ok(approvalsOfDoc('alloc', doc.id).some(a => a.stepName === '提交至柳讯审批'), '三分支：柳讯提交轨迹应标明渠道')
+
+  // 柳讯来源单据不能再走本地审批动作
+  res = await actOn(doc, 'alloc', 'DISPATCH', 'approve')
+  ok(!res.ok && res.message.includes('由柳讯审批'), '三分支：柳讯来源单据应拒绝本地审批')
+
+  // 双开 → 柳讯优先；未接入柳讯的单据类型明确拦截
+  await setMode(true, true)
+  eq(await approvalSubmitMode(), 'LIUXUN', '三分支：双开应柳讯优先')
+  doc = await freshDoc('JCTEST9008')
+  res = await actOn(doc, 'borrow', 'BORROW')
+  ok(!res.ok && res.message.includes('尚未接入柳讯审批'), '三分支：未接入单据类型应明确拦截')
+
+  // 恢复默认，避免影响后续测试
+  await setMode(true, false)
+  eq(await approvalSubmitMode(), 'INTERNAL', '三分支：恢复后应为 INTERNAL')
 }
 
 // ---------------------------------------------------------------- 输出

@@ -71,6 +71,9 @@ public class ApprovalService {
 
     private static final String CHANGE_DOCS = "fixed-asset-doc-lists-change";
 
+    /** P2：首批支持柳讯审批的单据集合（契约外部字段已落库） */
+    private static final String ALLOC_DOCS = "fixed-asset-doc-lists-alloc";
+
     /** 盘点异常的处理去向（INVENTORY_DISPOSAL 枚举）：前两种生成单据，「已说明」只留痕 */
     private static final String DISPOSAL_REPAIR = "REPAIR";
 
@@ -144,6 +147,12 @@ public class ApprovalService {
         String bizType = text(request.getBizType()).isEmpty()
                 ? ApprovalSupport.bizTypeOf(docKey)
                 : text(request.getBizType());
+        // 柳讯来源单据的审批执行权在柳讯：本地审批端点不得推进/撤回/作废，
+        // 只有柳讯回调服务可以改这类单据的状态。
+        if ("LIUXUN".equals(text(previous.get("approvalSource")))) {
+            throw new ApiException(ErrorCode.FORBIDDEN,
+                    "该单据由柳讯审批，不能在本系统执行审批动作");
+        }
         // 调拨提交：先按服务端台账生成调出前快照，环节条件 / 审批人解析 / 落库共用一份事实
         if ("TRANSFER".equals(bizType) && "submit".equals(action)) {
             snapshotTransferSource(previous);
@@ -177,11 +186,13 @@ public class ApprovalService {
         Map<String, Object> step;
         String stepName;
         String nextStatus;
+        String customMessage = null;
+        ApprovalModeGuard.Mode submitMode = null;
 
         if ("submit".equals(action)) {
-            // 审批方式开关守卫：双开关至少一个为 true；柳讯未就绪时开了柳讯开关须拦下，
-            // 不能静默走内置审批造成「无审批落账」。放在状态/发起人校验之后，保留原有错误优先级。
-            approvalModeGuard.assertSubmittable();
+            // P2：按全局配置选择提交渠道。模式只在这里读取，随后固化到单据 approvalSource，
+            // 后续配置变化不会改变已提交单据的审批执行方。
+            submitMode = approvalModeGuard.currentMode();
             if (!"DRAFT".equals(oldStatus) && !"REJECTED".equals(oldStatus)) {
                 throw new ApiException(ErrorCode.CONFLICT, "只有草稿或已驳回的单据可以提交审批");
             }
@@ -218,19 +229,39 @@ public class ApprovalService {
             // 先校验归还单关联（错误信息更精确），再做资产状态与互斥校验
             validateBorrowReturnLink(docKey, docId, previous);
             validateAssetPrecondition(collection, bizType, docId, previous);
-            if (steps.isEmpty()) {
-                throw new ApiException(ErrorCode.BAD_REQUEST, "该流程没有可用环节，请检查流程配置");
+            if (submitMode == ApprovalModeGuard.Mode.NONE) {
+                // 无需审批：前置校验照做，但不解析 WF 环节，直接完结并复用 DONE 联动落账。
+                result = "AGREE";
+                step = null;
+                stepName = "无需审批直接完结";
+                nextStatus = "DONE";
+                customMessage = "无需审批，单据已直接完结";
+            } else if (submitMode == ApprovalModeGuard.Mode.LIUXUN) {
+                if (!supportsLiuxun(collection)) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST,
+                            "该单据类型尚未接入柳讯审批，请暂用内部审批");
+                }
+                // 柳讯渠道：本地只固化来源并锁定单据，审批环节由柳讯执行（P3 生成草稿链接）。
+                result = "SUBMIT";
+                step = null;
+                stepName = "提交至柳讯审批";
+                nextStatus = "PROCESSING";
+                customMessage = "已提交至柳讯审批，等待生成草稿链接";
+            } else {
+                if (steps.isEmpty()) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST, "该流程没有可用环节，请检查流程配置");
+                }
+                // 提交前预解析全部生效环节：没有审批人就不让提交，避免单据卡在中间没人能批
+                List<String> unresolved = ApproverResolver.unresolvedStepNames(genericService, steps, deptId, previous);
+                if (!unresolved.isEmpty()) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST,
+                            "以下环节没有可用的审批人，请先在「组织架构」中指定：" + String.join("、", unresolved));
+                }
+                result = "SUBMIT";
+                step = null;
+                stepName = "提交申请";
+                nextStatus = "PROCESSING";
             }
-            // 提交前预解析全部生效环节：没有审批人就不让提交，避免单据卡在中间没人能批
-            List<String> unresolved = ApproverResolver.unresolvedStepNames(genericService, steps, deptId, previous);
-            if (!unresolved.isEmpty()) {
-                throw new ApiException(ErrorCode.BAD_REQUEST,
-                        "以下环节没有可用的审批人，请先在「组织架构」中指定：" + String.join("、", unresolved));
-            }
-            result = "SUBMIT";
-            step = null;
-            stepName = "提交申请";
-            nextStatus = "PROCESSING";
         } else if ("withdraw".equals(action)) {
             // 发起人撤回：审批中 → 草稿，单据编号保留，可再次提交
             if (!"PROCESSING".equals(oldStatus)) {
@@ -322,6 +353,12 @@ public class ApprovalService {
 
         Map<String, Object> next = new LinkedHashMap<>(previous);
         next.put("status", nextStatus);
+        if ("submit".equals(action) && submitMode != null) {
+            // 提交时固化审批来源：之后全局开关怎么变，这条单据的审批执行方不变。
+            next.put("approvalSource", submitMode.name());
+            next.put("holdReason", submitMode == ApprovalModeGuard.Mode.LIUXUN
+                    ? "PENDING_LIUXUN_DRAFT" : "");
+        }
         // 撤回后回到草稿，不能留下完结时间；只有终态才写
         LocalDateTime finishedAt = ("PROCESSING".equals(nextStatus) || "DRAFT".equals(nextStatus))
                 ? null : LocalDateTime.now();
@@ -364,7 +401,8 @@ public class ApprovalService {
         ApprovalTrailWriter writer = trailWriter;
         Map<String, Object> trail = writer.write(docKey, docId, ApprovalSupport.docCodeOf(previous), bizType,
                 flow, step, result, comment);
-        return result(nextStatus, messageOf(action, nextStatus, stepName), trail);
+        return result(nextStatus,
+                customMessage == null ? messageOf(action, nextStatus, stepName) : customMessage, trail);
     }
 
     private static Map<String, Object> result(String status, String message, Map<String, Object> trail) {
@@ -374,6 +412,11 @@ public class ApprovalService {
         payload.put("message", message);
         payload.put("trail", trail);
         return payload;
+    }
+
+    /** P2：只有已落外部审批字段的集合才能走柳讯渠道，避免未知列被通用引擎静默丢弃。 */
+    private static boolean supportsLiuxun(String collection) {
+        return INBOUND_DOCS.equals(collection) || ALLOC_DOCS.equals(collection);
     }
 
     private static String messageOf(String action, String status, String stepName) {

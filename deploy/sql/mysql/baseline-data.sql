@@ -274,6 +274,6 @@ INSERT INTO `system_workflow_flows` (`id`, `code`, `name`, `biz_type`, `initiato
 -- 系统参数：期初切换日（管理员在系统设置中指定；留空表示尚未指定）
 INSERT INTO `system_params` (`id`, `name`, `key`, `value`, `type`, `remark`, `create_by`, `create_time`, `update_by`, `update_time`, `version`) VALUES
 ('SP11', '期初数据切换日', 'sys.asset.legacy.cutoff', '', 'CUSTOM', '管理员指定的上线切换日（YYYY-MM-DD）；留空时拒绝期初状态直写', 'seed', '2026-11-09 09:00:00', 'seed', '2026-11-09 09:00:00', 1),
-('SP12', '启用内部审批', 'sys.approval.internal.enabled', 'true', 'SYSTEM', '是否启用系统内置审批流；与柳讯审批开关至少一个为 true', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-07 10:00:00', 1),
-('SP13', '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；对接未就绪时开启会在提交时拦截；与内部审批开关至少一个为 true', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-07 10:00:00', 1);
+('SP12', '启用内部审批', 'sys.approval.internal.enabled', 'true', 'SYSTEM', '是否启用系统内置审批流；仅内部开=INTERNAL，与柳讯同时开时柳讯优先', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1),
+('SP13', '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1);
 

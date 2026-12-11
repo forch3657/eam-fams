@@ -21,6 +21,18 @@ import { useFixedAssetStore } from '../store/fixedAsset'
 import { APPROVE_RESULT } from '../constants/enums'
 import { paramBool, loadSysParams, sysParams } from './sysParams'
 
+/**
+ * 审批模式（P1）：内部/柳讯双开关 → INTERNAL / LIUXUN / NONE。
+ * 柳讯优先；两个都关=无需审批。参数缺失按历史缺省（内部开、柳讯关）。
+ */
+export async function approvalSubmitMode() {
+  if (!sysParams.loaded.value) await loadSysParams()
+  const internalOn = paramBool('sys.approval.internal.enabled', true)
+  const liuxunOn = paramBool('sys.approval.liuxun.enabled', false)
+  if (liuxunOn) return 'LIUXUN'
+  return internalOn ? 'INTERNAL' : 'NONE'
+}
+
 /** 只写轨迹、不推进单据状态的协作动作 */
 export const COLLAB_ACTIONS = ['addSign', 'transfer', 'cc']
 
@@ -500,6 +512,10 @@ export async function runApproval(p) {
   const org = useOrgStore()
   const me = useUserStore().user
   if (!doc || !me) return { ok: false, message: '未登录或单据不存在' }
+  // 柳讯来源单据的审批执行权在柳讯，本地端点不推进也不撤回。
+  if (doc.approvalSource === 'LIUXUN') {
+    return { ok: false, message: '该单据由柳讯审批，不能在本系统执行审批动作' }
+  }
 
   const flow = getFlow(bizType, flows)
   if (!flow) return { ok: false, message: '该业务类型没有启用的审批流程，请先在「系统管理 → 流程配置」中配置' }
@@ -528,25 +544,40 @@ export async function runApproval(p) {
   }
 
   if (action === 'submit') {
-    // mock 模式没有后端守卫，这里读系统参数做同样校验：双开关至少一个开；
-    // 柳讯开关开但对接未就绪时拦截。参数可能尚未加载（MainLayout 按权限才加载），按需补载。
-    if (!sysParams.loaded.value) await loadSysParams()
-    const internalOn = paramBool('sys.approval.internal.enabled', true)
-    const liuxunOn = paramBool('sys.approval.liuxun.enabled', false)
-    const LIUXUN_READY = false // 对接实现上线前恒为 false，与后端 ApprovalModeGuard 同口径
-    if (!internalOn && !liuxunOn) {
-      return { ok: false, message: '内部审批与柳讯审批不能同时关闭，请至少启用一种审批方式' }
-    }
-    if (liuxunOn && !LIUXUN_READY) {
-      return { ok: false, message: '柳讯审批对接尚未启用，请先关闭「启用柳讯审批」开关后再提交' }
-    }
+    // mock 模式与后端 P2 同口径：按全局模式分流，提交时固化 approvalSource。
+    const mode = await approvalSubmitMode()
     if (doc.status !== 'DRAFT' && doc.status !== 'REJECTED') {
       return { ok: false, message: '只有草稿或已驳回的单据可以提交审批' }
     }
     if (!canSubmit(doc, flow, me, org)) return { ok: false, message: '只有单据创建人或流程发起人角色可以提交' }
+
+    if (mode === 'NONE') {
+      await pushRecord({ ...base, stepKey: '', stepName: '无需审批直接完结', result: 'AGREE', comment })
+      const next = {
+        ...doc, status: 'DONE', finishTime: new Date().toISOString(),
+        creatorId: doc.creatorId || me.id, approvalSource: 'NONE', holdReason: ''
+      }
+      if (saveDoc) await saveDoc(next)
+      return { ok: true, status: 'DONE', message: '无需审批，单据已直接完结' }
+    }
+    if (mode === 'LIUXUN') {
+      if (!['inbound', 'alloc'].includes(docKey)) {
+        return { ok: false, message: '该单据类型尚未接入柳讯审批，请暂用内部审批' }
+      }
+      await pushRecord({ ...base, stepKey: '', stepName: '提交至柳讯审批', result: 'SUBMIT', comment })
+      const next = {
+        ...doc, status: 'PROCESSING', finishTime: '',
+        creatorId: doc.creatorId || me.id, approvalSource: 'LIUXUN', holdReason: 'PENDING_LIUXUN_DRAFT'
+      }
+      if (saveDoc) await saveDoc(next)
+      return { ok: true, status: 'PROCESSING', message: '已提交至柳讯审批，等待生成草稿链接' }
+    }
     if (!steps.length) return { ok: false, message: '该流程没有可用环节，请检查流程配置' }
     await pushRecord({ ...base, stepKey: '', stepName: '提交申请', result: 'SUBMIT', comment })
-    const next = { ...doc, status: 'PROCESSING', finishTime: '', creatorId: doc.creatorId || me.id }
+    const next = {
+      ...doc, status: 'PROCESSING', finishTime: '',
+      creatorId: doc.creatorId || me.id, approvalSource: 'INTERNAL', holdReason: ''
+    }
     if (saveDoc) await saveDoc(next)
     return { ok: true, status: 'PROCESSING', message: '已提交审批' }
   }

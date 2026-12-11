@@ -5266,6 +5266,62 @@
           "unique": false,
           "enumName": "DOC_STATUS",
           "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
         }
       ],
       "uniqueFields": [
@@ -5392,6 +5448,62 @@
           "required": true,
           "unique": false,
           "enumName": "DOC_STATUS",
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
           "refCollection": null
         },
         {
@@ -7414,6 +7526,89 @@
       "table": "system_dict_items",
       "fixedFilters": {
         "dictCode": "approve_result"
+      },
+      "pkField": "id",
+      "idGenerated": true,
+      "audit": true,
+      "dynamic": true,
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": false,
+          "unique": true,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": true,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "sort",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "unique": false,
+          "enumName": "ENABLE_STATUS",
+          "refCollection": null
+        },
+        {
+          "name": "remark",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        }
+      ],
+      "uniqueFields": [
+        "value"
+      ],
+      "refs": [],
+      "protect": [],
+      "protectContains": [],
+      "protectSelf": null,
+      "stockGuard": [],
+      "stock": null,
+      "cascade": [],
+      "keywordFields": [
+        "label",
+        "value"
+      ],
+      "filterFields": [
+        "status"
+      ],
+      "sortFields": [
+        "sort"
+      ],
+      "paged": true
+    },
+    {
+      "key": "system-dict-types-approval_source-items",
+      "label": "字典项",
+      "table": "system_dict_items",
+      "fixedFilters": {
+        "dictCode": "approval_source"
       },
       "pkField": "id",
       "idGenerated": true,
