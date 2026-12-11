@@ -43,6 +43,11 @@ $approvalPushSecretFile = Join-Path $secretDir 'liuxun-approval-push-secret'
 if (-not $env:LIUXUN_APPROVAL_PUSH_SECRET -and (Test-Path $approvalPushSecretFile)) {
     $env:LIUXUN_APPROVAL_PUSH_SECRET = (Get-Content -Path $approvalPushSecretFile -Raw).Trim()
 }
+# Draft/save and user/by-phone live on the FlowService, NOT on the open-platform base URL.
+# Default the dedicated draft base URL so prod never falls back to the OAuth host (302 to login).
+if (-not $env:LIUXUN_APPROVAL_DRAFT_BASE_URL) {
+    $env:LIUXUN_APPROVAL_DRAFT_BASE_URL = 'http://172.21.21.118:31800'
+}
 # CORS allowed origins: keep https://localhost for the desktop entry; the mobile LiuXun
 # WebView loads the app from the LiuXun gateway origin below (captured from access.log).
 # Do NOT widen to '*' - credentials are enabled and this must stay an explicit allowlist.
