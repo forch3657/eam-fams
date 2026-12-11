@@ -67,7 +67,10 @@ fams:
     mock-user-phone: ${LIUXUN_MOCK_PHONE:13625070487}
     mock-user-id: ${LIUXUN_MOCK_USER_ID:157}
     mock-user-name: ${LIUXUN_MOCK_NAME:测试用户}
-    # 流程完成推送（对接说明 2026-12-08）：密钥由环境变量注入，无默认值
+    # 审批草稿/用户查询（V2）与流程完成推送共用 auth_code/serverName/密钥。
+    # 草稿接口根地址为空时回退 base-url；密钥由环境变量注入，不写默认值。
+    approval-auth-code: ${LIUXUN_APPROVAL_AUTH_CODE:ASSET_KEY}
+    approval-draft-base-url: ${LIUXUN_APPROVAL_DRAFT_BASE_URL:}
     approval-push-server-name: ${LIUXUN_APPROVAL_PUSH_SERVER:assetsv}
     approval-push-secret: ${LIUXUN_APPROVAL_PUSH_SECRET:}
     # 已取消自动建号：柳讯用户必须先在用户管理预置，未预置账号拒绝登录。

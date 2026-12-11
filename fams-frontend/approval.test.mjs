@@ -328,7 +328,7 @@ ok(!res.ok, '六动作：作废后不应能再提交')
   doc = await freshDoc('JCTEST9007', 'alloc', 'DISPATCH')
   res = await actOn(doc, 'alloc', 'DISPATCH')
   ok(res.ok && doc.status === 'PROCESSING' && doc.approvalSource === 'LIUXUN', '三分支：柳讯提交应固化来源并锁定')
-  eq(doc.holdReason, 'PENDING_LIUXUN_DRAFT', '三分支：柳讯提交应写占用原因')
+  eq(doc.holdReason, 'DRAFT_READY', '三分支：柳讯草稿创建后应标记为 DRAFT_READY')
   ok(approvalsOfDoc('alloc', doc.id).some(a => a.stepName === '提交至柳讯审批'), '三分支：柳讯提交轨迹应标明渠道')
 
   // 柳讯来源单据不能再走本地审批动作

@@ -5,6 +5,8 @@ import com.fams.common.ErrorCode;
 import com.fams.contract.EnumCatalog;
 import com.fams.engine.DateTimes;
 import com.fams.engine.GenericService;
+import com.fams.module.liuxun.LiuxunDraftClient;
+import com.fams.module.liuxun.LiuxunDraftSubmissionService;
 import com.fams.security.AuthContext;
 import com.fams.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
@@ -114,6 +116,9 @@ public class ApprovalService {
     /** 审批方式开关守卫：防止双开关全关或柳讯未就绪时静默走内置审批 */
     private final ApprovalModeGuard approvalModeGuard;
 
+    /** P3-A：柳讯草稿出站服务（仅 LIUXUN 提交分支调用） */
+    private final LiuxunDraftSubmissionService liuxunDraftSubmissionService;
+
     /** 枚举白名单（由前端 enums.js 导出）：盘盈送审前校验资产分类是否是可落库的枚举码 */
     private final EnumCatalog enumCatalog;
 
@@ -188,6 +193,7 @@ public class ApprovalService {
         String nextStatus;
         String customMessage = null;
         ApprovalModeGuard.Mode submitMode = null;
+        LiuxunDraftClient.DraftResult liuxunDraft = null;
 
         if ("submit".equals(action)) {
             // P2：按全局配置选择提交渠道。模式只在这里读取，随后固化到单据 approvalSource，
@@ -241,12 +247,14 @@ public class ApprovalService {
                     throw new ApiException(ErrorCode.BAD_REQUEST,
                             "该单据类型尚未接入柳讯审批，请暂用内部审批");
                 }
-                // 柳讯渠道：本地只固化来源并锁定单据，审批环节由柳讯执行（P3 生成草稿链接）。
+                // 柳讯渠道：创建柳讯草稿并锁定本地单据；审批环节由柳讯执行。
+                // 草稿创建失败时整体回滚，不留“已锁定但无链接”的半成品。
+                liuxunDraft = liuxunDraftSubmissionService.createDraft(collection, bizType, previous);
                 result = "SUBMIT";
                 step = null;
                 stepName = "提交至柳讯审批";
                 nextStatus = "PROCESSING";
-                customMessage = "已提交至柳讯审批，等待生成草稿链接";
+                customMessage = "已创建柳讯草稿，请打开链接确认后发送";
             } else {
                 if (steps.isEmpty()) {
                     throw new ApiException(ErrorCode.BAD_REQUEST, "该流程没有可用环节，请检查流程配置");
@@ -359,6 +367,14 @@ public class ApprovalService {
             next.put("holdReason", submitMode == ApprovalModeGuard.Mode.LIUXUN
                     ? "PENDING_LIUXUN_DRAFT" : "");
         }
+        if (liuxunDraft != null) {
+            // P3-A：草稿创建成功后把关联信息写回本地单据，供详情展示和后续回调关联。
+            next.put("externalDraftId", liuxunDraft.getDraftId());
+            next.put("externalFlowNo", firstNotBlank(liuxunDraft.getInstanceCode(), liuxunDraft.getDraftId()));
+            next.put("externalDraftUrl", liuxunDraft.getPageUrl());
+            next.put("externalStatus", "DRAFT_CREATED");
+            next.put("holdReason", "DRAFT_READY");
+        }
         // 撤回后回到草稿，不能留下完结时间；只有终态才写
         LocalDateTime finishedAt = ("PROCESSING".equals(nextStatus) || "DRAFT".equals(nextStatus))
                 ? null : LocalDateTime.now();
@@ -401,8 +417,15 @@ public class ApprovalService {
         ApprovalTrailWriter writer = trailWriter;
         Map<String, Object> trail = writer.write(docKey, docId, ApprovalSupport.docCodeOf(previous), bizType,
                 flow, step, result, comment);
-        return result(nextStatus,
+        Map<String, Object> response = result(nextStatus,
                 customMessage == null ? messageOf(action, nextStatus, stepName) : customMessage, trail);
+        if (liuxunDraft != null) {
+            response.put("approvalMode", "LIUXUN");
+            response.put("draftId", liuxunDraft.getDraftId());
+            response.put("instanceCode", liuxunDraft.getInstanceCode());
+            response.put("pageUrl", liuxunDraft.getPageUrl());
+        }
+        return response;
     }
 
     private static Map<String, Object> result(String status, String message, Map<String, Object> trail) {
@@ -1453,5 +1476,13 @@ public class ApprovalService {
 
     private static String text(Object value) {
         return ApprovalSupport.text(value);
+    }
+
+    private static String firstNotBlank(String... values) {
+        if (values == null) return "";
+        for (String v : values) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
     }
 }

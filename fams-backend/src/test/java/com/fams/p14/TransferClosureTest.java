@@ -35,6 +35,7 @@ class TransferClosureTest {
         genericService = Mockito.mock(GenericService.class);
         service = new ApprovalService(genericService,
                 Mockito.mock(ApprovalTrailWriter.class), Mockito.mock(ApprovalModeGuard.class),
+                Mockito.mock(com.fams.module.liuxun.LiuxunDraftSubmissionService.class),
                 Mockito.mock(EnumCatalog.class));
         closure = ApprovalService.class.getDeclaredMethod("transferOutClosure", Map.class, String.class);
         closure.setAccessible(true);

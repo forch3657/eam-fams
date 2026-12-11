@@ -219,7 +219,11 @@ test('[AMR-03] LIUXUN 模式固化来源并拒绝本地审批', async ({ page },
   const saved = await docSnapshot(fixture.id)
   expect(saved.status).toBe('PROCESSING')
   expect(saved.approvalSource).toBe('LIUXUN')
-  expect(saved.holdReason).toBe('PENDING_LIUXUN_DRAFT')
+  expect(saved.holdReason).toBe('DRAFT_READY')
+  expect(saved.externalDraftId).toBeTruthy()
+  expect(saved.externalFlowNo).toBeTruthy()
+  expect(saved.externalDraftUrl).toMatch(/^mock:\/\//)
+  expect(saved.externalStatus).toBe('DRAFT_CREATED')
 
   const denied = await withApi(admin, async api => {
     const res = await api.post('/api/approvals/action', {

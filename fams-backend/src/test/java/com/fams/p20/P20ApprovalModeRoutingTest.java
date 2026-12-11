@@ -103,7 +103,9 @@ class P20ApprovalModeRoutingTest {
         assertThat(data.path("message").asText()).contains("柳讯");
         Map<String, Object> saved = genericService.get(DOCS, docId);
         assertThat(text(saved.get("approvalSource"))).isEqualTo("LIUXUN");
-        assertThat(text(saved.get("holdReason"))).isEqualTo("PENDING_LIUXUN_DRAFT");
+        assertThat(text(saved.get("holdReason"))).isEqualTo("DRAFT_READY");
+        assertThat(text(saved.get("externalDraftId"))).startsWith("MOCK-DRAFT-");
+        assertThat(data.path("pageUrl").asText()).startsWith("mock://liuxun/draft/");
 
         mockMvc.perform(auth(post("/api/approvals/action")
                         .contentType(MediaType.APPLICATION_JSON)

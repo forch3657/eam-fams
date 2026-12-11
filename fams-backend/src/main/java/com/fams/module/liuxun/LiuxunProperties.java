@@ -50,6 +50,12 @@ public class LiuxunProperties {
     /** mock 模式返回的姓名 */
     private String mockUserName = "测试用户";
 
+    /** 审批草稿/用户查询接口的 auth_code（V2 固定 ASSET_KEY） */
+    private String approvalAuthCode = "ASSET_KEY";
+
+    /** 审批草稿出站根地址；为空时回退 baseUrl */
+    private String approvalDraftBaseUrl = "";
+
     /** 流程完成推送的 serverName（对接说明 9.1 配置 assetsv） */
     private String approvalPushServerName = "assetsv";
 

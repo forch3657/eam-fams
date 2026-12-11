@@ -497,6 +497,11 @@ export async function runApproval(p) {
       return { ok: false, message: e?.message || '审批操作失败，请稍后重试' }
     }
     if (data?.status) doc.status = data.status
+    // P3-A：柳讯草稿创建成功后打开链接；mock:// 仅用于测试，不弹窗。
+    if (data?.approvalMode === 'LIUXUN' && typeof window !== 'undefined'
+        && /^https?:\/\//i.test(String(data?.pageUrl || ''))) {
+      window.open(data.pageUrl, '_blank', 'noopener,noreferrer')
+    }
     // 服务端每次动作都会落一条审批轨迹（提交/通过/驳回/撤销/协作），必须强制重拉。
     // 原来只在协作动作刷新：部门主管点「通过」后弹窗仍停在上一环节「待审批」，
     // 用户再点一次就被后端按真实进度拒绝「当前环节需要由仓管员审批」。
@@ -506,7 +511,15 @@ export async function runApproval(p) {
       useApprovalStore().load(true).catch(() => {}),
       useFixedAssetStore().loadAll().catch(() => {})
     ])
-    return { ok: true, status: data?.status || doc.status, message: data?.message || '操作成功' }
+    return {
+      ok: true,
+      status: data?.status || doc.status,
+      message: data?.message || '操作成功',
+      approvalMode: data?.approvalMode,
+      draftId: data?.draftId,
+      instanceCode: data?.instanceCode,
+      pageUrl: data?.pageUrl
+    }
   }
 
   const org = useOrgStore()
@@ -564,13 +577,20 @@ export async function runApproval(p) {
       if (!['inbound', 'alloc'].includes(docKey)) {
         return { ok: false, message: '该单据类型尚未接入柳讯审批，请暂用内部审批' }
       }
+      const draftId = `MOCK-DRAFT-${Date.now()}`
+      const instanceCode = `MOCK-FLOW-${Date.now()}`
       await pushRecord({ ...base, stepKey: '', stepName: '提交至柳讯审批', result: 'SUBMIT', comment })
       const next = {
         ...doc, status: 'PROCESSING', finishTime: '',
-        creatorId: doc.creatorId || me.id, approvalSource: 'LIUXUN', holdReason: 'PENDING_LIUXUN_DRAFT'
+        creatorId: doc.creatorId || me.id, approvalSource: 'LIUXUN',
+        holdReason: 'DRAFT_READY', externalDraftId: draftId, externalFlowNo: instanceCode,
+        externalDraftUrl: `mock://liuxun/draft/${draftId}`, externalStatus: 'DRAFT_CREATED'
       }
       if (saveDoc) await saveDoc(next)
-      return { ok: true, status: 'PROCESSING', message: '已提交至柳讯审批，等待生成草稿链接' }
+      return {
+        ok: true, status: 'PROCESSING', message: '已创建柳讯草稿，请打开链接确认后发送',
+        approvalMode: 'LIUXUN', draftId, instanceCode, pageUrl: `mock://liuxun/draft/${draftId}`
+      }
     }
     if (!steps.length) return { ok: false, message: '该流程没有可用环节，请检查流程配置' }
     await pushRecord({ ...base, stepKey: '', stepName: '提交申请', result: 'SUBMIT', comment })

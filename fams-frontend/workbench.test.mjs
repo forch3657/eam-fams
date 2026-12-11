@@ -180,9 +180,12 @@ ok(!roleUser.permissions.includes('wm:alert'), '资产使用人不应有 wm:aler
 ok(!roleUser.permissions.includes('wm:overview'), '资产使用人不应有 wm:overview')
 
 // ---------------------------------------------------------------- 7. 时间工具
-eq(daysSince(new Date(Date.now() - 3 * 86400000).toISOString()), 3, 'daysSince 计算天数')
-eq(daysUntil(new Date(Date.now() + 5 * 86400000).toISOString()), 5, 'daysUntil 计算剩余天数')
-eq(daysUntil(new Date(Date.now() - 2 * 86400000).toISOString()), -2, 'daysUntil 过期为负')
+// 固定同一个 now，避免调用间的毫秒差被 ceil 放大成 1 天（历史 flaky 来源）
+const NOW_MS = Date.now()
+const NOW = new Date(NOW_MS)
+eq(daysSince(new Date(NOW_MS - 3 * 86400000).toISOString(), NOW), 3, 'daysSince 计算天数')
+eq(daysUntil(new Date(NOW_MS + 5 * 86400000).toISOString(), NOW), 5, 'daysUntil 计算剩余天数')
+eq(daysUntil(new Date(NOW_MS - 2 * 86400000).toISOString(), NOW), -2, 'daysUntil 过期为负')
 
 // ---------------------------------------------------------------- 8. 枚举值必须是编码，不能是中文
 // 回归保护：曾经有页面把中文文案直接写进声明为 enum 的字段，
