@@ -37,3 +37,11 @@ enabled: true
 
 ## 环境标识
 - mock 显示「演示数据」；生产界面隐藏「后端接口」等调试标识。
+
+## 柳讯审批对接
+- 模式切换只影响新提交；存量单据提交时固化 `approvalSource`，之后各走各流程，不随模式改写。
+- 关联键 `instanceCode`（V2 我方发起草稿）优先于 `flowSerialNumber`（V1 柳讯主动发起留档）；两者兼容但不得混用为新接入方式。
+- 回调按 `eventType` 主判、`status` 辅判；**只有 `FLOW_COMPLETED`(status=5) 才结算台账并推进 DONE**；progress/unknown 忽略，撤回保留预占，驳回/作废/终止/取消办结只推进状态与轨迹不结算；幂等按关联键。
+- 办结前资产快照入 `operation-logs`；回滚只恢复本流程自身副作用；低值库存联动走 `updateQuietly`，不得绕过库存规则直改 stock。
+- 密钥明文只存 `deploy/.secrets/`，环境变量注入，不写仓库/文档；`mock://` 草稿链接禁止打开，只放行 http/https。
+- 各单据类型独立 `flowId`/`flowVersionId`，不复用入站 `254`，`docType` 不替代流程定义；未回告的接口/字段不得硬编码占位。

@@ -18,6 +18,7 @@ model: lite
 1. 读取真源中本次涉及的集合、字段、枚举、权限码。
 2. 逐项比对产物，重点找「只改了产物、没改真源」的字段，以及通用引擎会静默丢弃的未声明字段。
 3. 核对横切口径是否唯一来源：version/409、DOC_IN_FLIGHT_STATUS 在途/终态、reserved/stock 库存三段结算、mock/api 双实现签名。
-4. 发现漂移时，输出文件:行号、差异、影响，并建议由主 Agent 执行 `npm --prefix fams-frontend run export:contract`；不要自己改产物或跑导出。
+4. 柳讯对接专项（详见项目记忆「柳讯审批双向对接核心裁决口径」）：`approvalSource`/`approvalMode`/`instanceCode`/`flowSerialNumber`/`externalFlowNo` 等外部字段在 11 个单据集合是否与真源一致；新增单据类型是否登记 `docType` 与独立 `flowId`；`eventType`/`status` 码表是否与 `LiuxunCallbackEvent` 一处定义。
+5. 发现漂移时，输出文件:行号、差异、影响，并建议由主 Agent 执行 `npm --prefix fams-frontend run export:contract`；不要自己改产物或跑导出。
 
 输出按严重程度分组；无问题就明确说「未发现契约漂移」。

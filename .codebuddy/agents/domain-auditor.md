@@ -19,6 +19,7 @@ permissionMode: default
 - 低值资产库存：草稿不扣、提交预占、审批通过才结算。
 - 派生单据独立事务，不能留在审批主事务里。
 - 状态、库存、差异、单号由服务端结算，不信任客户端传值。
+- 柳讯审批（详见项目记忆「柳讯审批双向对接核心裁决口径」）：模式切换不得改写存量单据的 `approvalSource`；回调只有 `FLOW_COMPLETED`/status=5 才结算，驳回/作废/终止/取消办结只推进状态与轨迹、撤回保留预占；关联键 `instanceCode` 优先于 `flowSerialNumber`；结算前快照入 operation-logs，回滚只恢复自身副作用，低值库存走 `updateQuietly`；`mock://` 草稿链接不得打开；密钥不得入仓库或文档；不得为未回告的单据类型硬编码 `flowId`/接口。
 
 允许 Bash 仅执行只读命令：`git diff`、`git status`、`node skills/contract-driven-enterprise-app/scripts/preflight.mjs --root <项目根>`。
 不得执行 dev/build/start/E2E，不得运行任何写数据命令。
