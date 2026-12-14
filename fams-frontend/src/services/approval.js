@@ -41,6 +41,21 @@ export function isCollabAction(action) {
 }
 
 /**
+ * P6：单据是否由柳讯审批（审批执行方在柳讯，本地审批动作一律不可用）。
+ * 单一判定口径——列表、审批弹窗、工作台都按 approvalSource 判断，
+ * 与服务端 ApprovalService.act() 的柳讯来源拒绝逻辑一致。
+ */
+export function isLiuxunDoc(doc) {
+  return String(doc?.approvalSource || '').toUpperCase() === 'LIUXUN'
+}
+
+/** 柳讯审批单链接：仅 http/https 可打开，mock:// 与空值不返回（草稿阶段 externalApprovalUrl 为空是正常的）。 */
+export function liuxunApprovalUrl(doc) {
+  const url = String(doc?.externalApprovalUrl || '').trim()
+  return /^https?:\/\//i.test(url) ? url : ''
+}
+
+/**
  * 借出归还已不再走免审批登记（action=return 后端已停用）。
  * 由 FixedAssetDocList 生成带 borrowDocId 的退库单草稿走 WF3 审批，
  * 完结时服务端回写借出单归还标记，并把资产从 BORROWED 回写为 IDLE。

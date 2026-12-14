@@ -11,7 +11,7 @@ import { useApprovalStore } from './src/store/approval.js'
 import { ENUMS } from './src/constants/enums.js'
 import {
   DOC_BIZ_TYPE, getFlow, effectiveSteps, currentStep, stepApprovers, runApproval, canApprove,
-  approvalSubmitMode
+  approvalSubmitMode, isLiuxunDoc, liuxunApprovalUrl
 } from './src/services/approval.js'
 import { loadSysParams } from './src/services/sysParams.js'
 
@@ -345,6 +345,19 @@ ok(!res.ok, '六动作：作废后不应能再提交')
   // 恢复默认，避免影响后续测试
   await setMode(true, false)
   eq(await approvalSubmitMode(), 'INTERNAL', '三分支：恢复后应为 INTERNAL')
+}
+
+// ---------------------------------------------------------------- P6：柳讯来源展示判定
+{
+  ok(isLiuxunDoc({ approvalSource: 'LIUXUN' }), 'P6：LIUXUN 来源应判定为柳讯审批')
+  ok(isLiuxunDoc({ approvalSource: 'liuxun' }), 'P6：来源编码大小写不敏感')
+  ok(!isLiuxunDoc({ approvalSource: 'INTERNAL' }), 'P6：内部来源不应判定为柳讯')
+  ok(!isLiuxunDoc({}), 'P6：无来源字段不应判定为柳讯')
+  eq(liuxunApprovalUrl({ externalApprovalUrl: 'https://liuxun.example/sheet?id=1' }),
+    'https://liuxun.example/sheet?id=1', 'P6：http 审批单链接应可打开')
+  eq(liuxunApprovalUrl({ externalApprovalUrl: 'mock://liuxun/draft/1' }), '',
+    'P6：mock:// 草稿链接不应打开')
+  eq(liuxunApprovalUrl({}), '', 'P6：草稿阶段无审批单链接应返回空')
 }
 
 // ---------------------------------------------------------------- 输出

@@ -37,16 +37,18 @@
       <el-table-column label="所属公司" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ orgStore.companyName(row.companyId) || row.companyId || '' }}</template>
       </el-table-column>
-      <!-- 审批流程保留在列表：后续要据此区分柳讯审批与内部审批 -->
+      <!-- 审批流程：柳讯来源显示柳讯审批，不套本地 WF 名（审批执行方在柳讯） -->
       <el-table-column label="审批流程" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">
-          <span v-if="flowOf(row)">{{ flowOf(row).name }}</span>
+          <el-tag v-if="isLiuxunDoc(row)" size="small" type="primary" effect="plain">柳讯审批</el-tag>
+          <span v-else-if="flowOf(row)">{{ flowOf(row).name }}</span>
           <el-tag v-else size="small" type="warning" effect="plain">未配置流程</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="当前环节" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">
-          <span v-if="row.status === 'PROCESSING' && currentOf(row)">{{ currentOf(row).step.name }}</span>
+          <span v-if="isLiuxunDoc(row) && row.status === 'PROCESSING'">柳讯审批中</span>
+          <span v-else-if="row.status === 'PROCESSING' && currentOf(row)">{{ currentOf(row).step.name }}</span>
           <span v-else>-</span>
         </template>
       </el-table-column>
@@ -64,9 +66,14 @@
             trigger="click"
             @command="action => onDocApprovalCommand(action, row)"
           >
-            <el-button link type="primary" size="small">审批<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
+            <el-button link type="primary" size="small">{{ isLiuxunDoc(row) ? '审批信息' : '审批' }}<el-icon class="action-caret"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
-              <el-dropdown-menu>
+              <el-dropdown-menu v-if="isLiuxunDoc(row)">
+                <!-- 柳讯来源：本地审批动作一律 403，只留只读查看与柳讯审批单链接 -->
+                <el-dropdown-item v-if="liuxunApprovalUrl(row)" command="openLiuxun">查看柳讯审批单</el-dropdown-item>
+                <el-dropdown-item command="info">审批信息</el-dropdown-item>
+              </el-dropdown-menu>
+              <el-dropdown-menu v-else>
                 <el-dropdown-item v-if="canSubmitRow(row)" command="submit">提交</el-dropdown-item>
                 <el-dropdown-item v-if="canApproveRow(row)" command="approve">通过</el-dropdown-item>
                 <el-dropdown-item v-if="canApproveRow(row)" command="reject">驳回</el-dropdown-item>
@@ -285,7 +292,8 @@ import { useFixedAssetStore } from '../../store/fixedAsset'
 import DocApprovalDialog from './DocApprovalDialog.vue'
 import {
   DOC_BIZ_TYPE, getFlow, effectiveSteps, approvalsOf, currentStep,
-  canSubmit, canApprove, runApproval, isCollabAction
+  canSubmit, canApprove, runApproval, isCollabAction,
+  isLiuxunDoc, liuxunApprovalUrl
 } from '../../services/approval'
 import { ALLOWED_ASSET_STATUS, DOC_WRITE_CODES, OWNER_INITIATED_DOC_KEYS } from '../../constants/assetActions'
 
@@ -735,6 +743,10 @@ async function doApproval(doc, action, comment = '', targetUserId = '') {
 /** 审批下拉：与原平铺按钮走同一执行链，判定完全复用 canSubmitRow / canApproveRow / canRevokeRow */
 function onDocApprovalCommand(action, row) {
   if (action === 'info') openApproval(row)
+  else if (action === 'openLiuxun') {
+    const url = liuxunApprovalUrl(row)
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+  }
   else if (action === 'submit') submitRow(row)
   else if (action === 'approve') approveRow(row)
   else if (action === 'reject') rejectRow(row)

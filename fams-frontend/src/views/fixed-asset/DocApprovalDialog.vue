@@ -18,25 +18,36 @@
           <el-tag :type="statusType(doc.status)" size="small">{{ labelOf('DOC_STATUS', doc.status) }}</el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="创建人">{{ creatorName }}</el-descriptions-item>
-        <el-descriptions-item label="审批流程">{{ flow ? flow.name : '未配置' }}</el-descriptions-item>
-        <el-descriptions-item label="当前环节">{{ current ? current.step.name : '-' }}</el-descriptions-item>
+        <el-descriptions-item label="审批流程">{{ isLiuxun ? '柳讯审批' : (flow ? flow.name : '未配置') }}</el-descriptions-item>
+        <el-descriptions-item label="当前环节">{{ isLiuxun ? '柳讯审批中' : (current ? current.step.name : '-') }}</el-descriptions-item>
         <!-- 完结时间与备注已从单据列表收敛到此处，避免列表列过多遮挡数据列 -->
         <el-descriptions-item label="完结时间">{{ doc.finishTime ? formatDateTime(doc.finishTime) : '-' }}</el-descriptions-item>
         <el-descriptions-item label="备注">{{ doc.remark || '-' }}</el-descriptions-item>
         <el-descriptions-item v-for="item in extraItems" :key="item.label" :label="item.label">{{ item.value }}</el-descriptions-item>
       </el-descriptions>
 
-      <!-- 流程环节 -->
-      <div class="sec-title">审批环节</div>
-      <el-alert v-if="!flow" type="warning" :closable="false" show-icon
-        title="该业务类型没有启用的审批流程，请到「系统管理 → 流程配置」中配置并启用" />
-      <el-alert v-else-if="isTerminal" type="info" :closable="false" show-icon
-        :title="`该单据${labelOf('DOC_STATUS', doc.status)}，审批流程已终止，以下环节与轨迹仅作留痕`" />
-      <el-steps v-else :active="activeIndex" finish-status="success" align-center>
-        <el-step v-for="s in steps" :key="s.key" :title="s.name" :description="stepDesc(s)" />
-      </el-steps>
+      <!-- 柳讯审批：本地不展示环节步骤（审批在柳讯侧进行），仅给出去看审批单的入口 -->
+      <template v-if="isLiuxun">
+        <div class="sec-title">审批环节</div>
+        <el-alert type="info" :closable="false" show-icon
+          :title="doc.holdReason === 'DRAFT_READY' ? '柳讯草稿已创建，请在柳讯侧打开并发起审批' : '该单据由柳讯审批，审批流程与结果请在柳讯侧查看'" />
+        <div v-if="liuxunUrl" class="lx-link">
+          <el-link type="primary" :underline="false" @click="openLiuxun">查看柳讯审批单 ↗</el-link>
+        </div>
+      </template>
 
-      <ul v-if="steps.length" class="step-list">
+      <!-- 内部审批：流程环节 -->
+      <template v-else>
+        <div class="sec-title">审批环节</div>
+        <el-alert v-if="!flow" type="warning" :closable="false" show-icon
+          title="该业务类型没有启用的审批流程，请到「系统管理 → 流程配置」中配置并启用" />
+        <el-alert v-else-if="isTerminal" type="info" :closable="false" show-icon
+          :title="`该单据${labelOf('DOC_STATUS', doc.status)}，审批流程已终止，以下环节与轨迹仅作留痕`" />
+        <el-steps v-else :active="activeIndex" finish-status="success" align-center>
+          <el-step v-for="s in steps" :key="s.key" :title="s.name" :description="stepDesc(s)" />
+        </el-steps>
+
+        <ul v-if="steps.length" class="step-list">
         <li v-for="(s, i) in steps" :key="s.key">
           <span class="idx">{{ i + 1 }}</span>
           <span class="nm">{{ s.name }}</span>
@@ -50,7 +61,8 @@
             </span>
           </span>
         </li>
-      </ul>
+        </ul>
+      </template>
 
       <!-- 审批轨迹 -->
       <div class="sec-title">审批轨迹</div>
@@ -75,7 +87,7 @@
 
       <el-alert v-if="hint && !readonly" type="info" :closable="false" show-icon :title="hint" class="mt12" />
 
-      <el-form v-if="needComment && !readonly" label-width="80px" class="mt12">
+      <el-form v-if="needComment && !readonly && !isLiuxun" label-width="80px" class="mt12">
         <el-form-item label="审批意见">
           <el-input v-model="comment" type="textarea" :rows="2" maxlength="200" show-word-limit
             :placeholder="rejectMode ? '该动作必须填写意见' : '可填写审批意见'" />
@@ -85,8 +97,8 @@
 
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">关闭</el-button>
-      <!-- 从资产详情「操作记录」点进来的只读查看：只看结论与轨迹，不在这里执行审批动作 -->
-      <template v-if="!readonly">
+      <!-- 柳讯来源与只读查看：只看结论与轨迹，本地审批动作一律不显示（服务端也会 403） -->
+      <template v-if="!readonly && !isLiuxun">
         <el-button v-if="showApprove" @click="openCollab('addSign')">加签</el-button>
         <el-button v-if="showApprove" @click="openCollab('transfer')">转办</el-button>
         <el-button v-if="showCc" @click="openCollab('cc')">抄送</el-button>
@@ -153,7 +165,8 @@ import { useApprovalStore } from '../../store/approval'
 import { useFixedAssetStore } from '../../store/fixedAsset'
 import {
   DOC_BIZ_TYPE, getFlow, effectiveSteps, approvalsOf, currentStep,
-  canSubmit, canApprove, stepInfo, stepState, stepApproverAccounts
+  canSubmit, canApprove, stepInfo, stepState, stepApproverAccounts,
+  isLiuxunDoc, liuxunApprovalUrl
 } from '../../services/approval'
 
 const props = defineProps({
@@ -200,6 +213,12 @@ const assetInfo = computed(() => {
 })
 
 const bizType = computed(() => props.bizType || DOC_BIZ_TYPE[props.docKey] || props.docKey.toUpperCase())
+/** 柳讯来源：审批执行方在柳讯，本地只读展示，不跑本地 WF */
+const isLiuxun = computed(() => isLiuxunDoc(props.doc))
+const liuxunUrl = computed(() => liuxunApprovalUrl(props.doc))
+function openLiuxun() {
+  if (liuxunUrl.value) window.open(liuxunUrl.value, '_blank', 'noopener,noreferrer')
+}
 const flow = computed(() => getFlow(bizType.value, approvalStore.flows))
 const steps = computed(() => effectiveSteps(flow.value, props.ctx))
 const records = computed(() => props.doc ? approvalsOf(approvalStore.approvals, props.docKey, props.doc.id) : [])
@@ -328,6 +347,7 @@ watch(() => props.modelValue, async v => {
 /** 提示：当前登录人为什么不能审（便于换账号测试） */
 const hint = computed(() => {
   const d = props.doc
+  if (isLiuxun.value) return '' // 柳讯来源的审批人在柳讯侧，不显示本地环节提示
   if (!d || d.status !== 'PROCESSING' || !current.value) return ''
   if (showApprove.value) return ''
   const info = stepInfo(current.value.step)
@@ -346,6 +366,7 @@ function act(action) {
 
 <style scoped>
 .sec-title { font-size: 14px; font-weight: 600; margin: 18px 0 12px; }
+.lx-link { margin-top: 10px; font-size: 13px; }
 .step-list { list-style: none; padding: 0; margin: 12px 0 0; }
 .step-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--bd); border-radius: var(--r-md); margin-bottom: 8px; flex-wrap: wrap; }
 .step-list .idx { width: 22px; height: 22px; border-radius: 50%; background: var(--c-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
