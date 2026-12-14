@@ -17,6 +17,11 @@ const RESCAN_AFTER_ABSENT = 700
 const DETECT_INTERVAL = 120
 
 export function cameraCapability() {
+  // SSR 静态检查（check:pages）渲染组件时没有 window/navigator；此环境一律按"不支持摄像头"返回，
+  // 浏览器端行为完全不变（浏览器里 typeof window === 'object'，照常检测安全上下文与解码能力）。
+  if (typeof window === 'undefined') {
+    return { secure: false, media: false, native: false }
+  }
   return {
     secure: window.isSecureContext === true,
     media: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),

@@ -438,8 +438,9 @@ const activeTab = ref('location')
 // 所属公司：下拉展示公司名、落库存 companyId（契约与种子都用 companyId，
 // 原先存公司名导致表格「所属公司」列读 companyId 永远为空）
 const companyOptions = computed(() => {
-  const list = orgStore.companies.filter(c => c.status === 'ENABLED').map(c => ({ id: c.id, name: c.name }))
-  return list.length ? list : FALLBACK_COMPANIES
+  // 下拉必须落真实 companyId；不再用写死的公司名兜底（既未定义、也会让落库挂错归属）。
+  // 新环境无公司时返回空数组，由界面显示空下拉，不伪造数据。
+  return orgStore.companies.filter(c => c.status === 'ENABLED').map(c => ({ id: c.id, name: c.name }))
 })
 // 全部下拉统一取数据字典：下拉展示中文、落库存编码，改文案不必改代码
 const assetTypeOptions = computed(() => optionsOf('ASSET_CATEGORY'))

@@ -158,8 +158,19 @@ const router = useRouter()
 const appStore = useAppStore()
 const isPhone = computed(() => appStore.isPhone)
 const secure = cameraCapability().secure
-const certGuideUrl = `${window.location.protocol}//${window.location.host}/cert-guide${window.location.search}`
-const httpsScanUrl = `https://${window.location.host}${window.location.pathname}${window.location.search}`
+// SSR 静态检查（check:pages）渲染组件时没有 window；用 locationRef() 延迟到浏览器端取值，
+// 避免 setup 顶层直接访问 window.location 导致误报白屏，浏览器行为不变。
+function locationRef() {
+  return typeof window !== 'undefined' ? window.location : { protocol: 'https:', host: '', search: '', pathname: '' }
+}
+const certGuideUrl = computed(() => {
+  const l = locationRef()
+  return `${l.protocol}//${l.host}/cert-guide${l.search}`
+})
+const httpsScanUrl = computed(() => {
+  const l = locationRef()
+  return `https://${l.host}${l.pathname}${l.search}`
+})
 
 const RESULT_OPTIONS = [
   { value: 'MATCHED', label: '账实相符' },

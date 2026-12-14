@@ -58,11 +58,17 @@ const checking = ref(false)
 const downloaded = ref(false)
 const error = ref('')
 
-const caUrl = `${window.location.protocol}//${window.location.host}/fams-ca.crt`
-const httpsBase = `https://${window.location.host}`
+// 在事件处理时再读取 window.location：setup 顶层直接用 window 会让 SSR 静态检查（check:pages）报白屏，
+// 且浏览器端行为完全一致（点击时才需要当前地址）。
+function caUrl() {
+  return `${window.location.protocol}//${window.location.host}/fams-ca.crt`
+}
+function httpsBase() {
+  return `https://${window.location.host}`
+}
 
 function downloadCert() {
-  window.location.href = caUrl
+  window.location.href = caUrl()
   downloaded.value = true
 }
 
@@ -97,7 +103,7 @@ async function checkReady() {
 
 function goScan() {
   const query = route.query.docId ? `?docId=${encodeURIComponent(route.query.docId)}` : ''
-  window.location.href = `${httpsBase}/scan${query}`
+  window.location.href = `${httpsBase()}/scan${query}`
 }
 
 function goBack() {
