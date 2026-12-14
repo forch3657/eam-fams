@@ -32,10 +32,11 @@ function docFields(extra = {}) {
 }
 
 /**
- * 柳讯审批外部字段（P1 首批只落在入库单/派发单）。
+ * 柳讯审批外部字段（所有可接入审批的单据统一声明）。
  *
  * 提交时固化 approvalSource；柳讯草稿/流程编号与链接用于回调关联和详情展示。
  * 字段为可空，历史单据读出来为空串，不影响既有行为。
+ * 通用引擎会静默丢弃未声明字段，故每种可能接入柳讯的单据都必须在契约里声明这些字段。
  */
 function externalApprovalFields() {
   return {
@@ -147,7 +148,9 @@ const INVENTORY_DOCS = {
     remark: f.str(),
     status: f.enum('DOC_STATUS', { required: true }),
     items: f.arr(),
-    counters: f.arr()
+    counters: f.arr(),
+    // 柳讯外部审批字段：盘点单据声明，避免引擎静默丢弃
+    ...externalApprovalFields()
   },
   query: { keyword: ['docNo', 'name', 'applicant'], filters: ['status', 'companyId'], sort: ['createTime'], page: true },
   rules: { unique: ['docNo'], refs: [{ field: 'companyId', collection: 'org-companies' }] }
@@ -454,14 +457,18 @@ const LOW_VALUE_INBOUND = lowValueDoc('low-value-inbound', '低值资产入库�
 const LOW_VALUE_REQUISITION = lowValueDoc('low-value-requisition', '低值资产领用单', 'out', {
   receiver: f.str(),
   requisitionDate: f.date(),
-  purpose: f.str()
+  purpose: f.str(),
+  // 柳讯外部审批字段：低值领用单声明，避免引擎静默丢弃
+  ...externalApprovalFields()
 }, { reservedField: 'reserved', reserveOn: 'PROCESSING', releaseOn: ['DRAFT', 'REJECTED', 'REVOKED'] })
 
 // 退库单：入库方向，审批中不动物品，通过后回补库存
 const LOW_VALUE_RETURN = lowValueDoc('low-value-return', '低值资产退库单', 'in', {
   returner: f.str(),
   returnDate: f.date(),
-  reason: f.str()
+  reason: f.str(),
+  // 柳讯外部审批字段：低值退库单声明，避免引擎静默丢弃
+  ...externalApprovalFields()
 })
 
 const LOW_VALUE_LOCATIONS = {
@@ -915,6 +922,8 @@ const BORROW_DOCS = {
     finishTime: f.date(),
     remark: f.str(),
     status: f.enum('DOC_STATUS', { required: true }),
+    // 柳讯外部审批字段：借出单声明，避免引擎静默丢弃
+    ...externalApprovalFields(),
     // 归还留痕由「关联本借出单的退库单」审批完结时回写；保留列以兼容历史单据
     returnDate: f.date(),
     returnRemark: f.str(),
@@ -963,6 +972,8 @@ function staticDocList(key, label, extra = {}, extraFilters = []) {
       finishTime: f.date(),
       remark: f.str(),
       status: f.enum('DOC_STATUS', { required: true }),
+      // 柳讯外部审批字段：静态单据统一声明，避免引擎静默丢弃
+      ...externalApprovalFields(),
       ...extra
     },
     query: {
@@ -1068,8 +1079,8 @@ export const CONTRACT_PATTERNS = [
         finishTime: f.date(),
         remark: f.str(),
         status: f.enum('DOC_STATUS', { required: true }),
-        // P1 首批：入库单/派发单承载柳讯外部审批字段，其余单据待后续阶段扩展
-        ...(biz === 'inbound' || biz === 'alloc' ? externalApprovalFields() : {})
+        // 柳讯外部审批字段：所有走动态模板的单据统一声明（含 repair），避免引擎静默丢弃
+        ...externalApprovalFields()
       }
       const refs = [
         { field: 'companyId', collection: 'org-companies' },

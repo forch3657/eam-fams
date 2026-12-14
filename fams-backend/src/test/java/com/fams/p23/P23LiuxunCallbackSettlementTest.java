@@ -216,6 +216,88 @@ class P23LiuxunCallbackSettlementTest {
         assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("PENDING_INBOUND");
     }
 
+    @Test
+    @DisplayName("P5 派发：办结落账 IN_USE+使用人/部门，作废按快照回滚")
+    void dispatchSettlesAndRollsBack() throws Exception {
+        String flow = "ZC-P23-DISP-" + System.nanoTime();
+        String docCode = "FPP23-" + System.nanoTime();
+        String assetCode = "GDP23D-" + System.nanoTime();
+        String receiver = "U3";
+        String assetId = createAssetInStatus(assetCode, "IDLE", "U2", "D1");
+        String docId = createOutboundDocIn("fixed-asset-doc-lists-alloc", docCode, assetId, flow);
+        genericService.patchField("fixed-asset-doc-lists-alloc", docId, "receiverId", receiver, null);
+        genericService.patchField("fixed-asset-doc-lists-alloc", docId, "deptId", "D2", null);
+
+        // 办结：资产落新使用人/部门 + IN_USE
+        push(body(flow, "DISPATCH", assetCode, ""));
+        Map<String, Object> settled = genericService.get("fixed-assets", assetId);
+        assertThat(text(settled.get("status"))).isEqualTo("IN_USE");
+        assertThat(text(settled.get("userId"))).isEqualTo(receiver);
+        assertThat(text(settled.get("deptId"))).isEqualTo("D2");
+
+        // 作废：按快照精确回滚到 IDLE + 原使用人/部门
+        voidFlow(flow, "DISPATCH", assetCode);
+        Map<String, Object> rolled = genericService.get("fixed-assets", assetId);
+        assertThat(text(rolled.get("status"))).isEqualTo("IDLE");
+        assertThat(text(rolled.get("userId"))).isEqualTo("U2");
+        assertThat(text(rolled.get("deptId"))).isEqualTo("D1");
+        assertThat(text(genericService.get("fixed-asset-doc-lists-alloc", docId).get("status"))).isEqualTo("REVOKED");
+    }
+
+    @Test
+    @DisplayName("P5 借出：办结落 BORROWED，作废回 IDLE")
+    void borrowSettlesAndRollsBack() throws Exception {
+        String flow = "ZC-P23-BORR-" + System.nanoTime();
+        String docCode = "JKP23-" + System.nanoTime();
+        String assetCode = "GDP23B-" + System.nanoTime();
+        String assetId = createAssetInStatus(assetCode, "IN_USE", "", "");
+        createOutboundDocIn("fixed-asset-doc-lists-borrow", docCode, assetId, flow);
+
+        push(body(flow, "BORROW", assetCode, ""));
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("BORROWED");
+        voidFlow(flow, "BORROW", assetCode);
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("IN_USE");
+    }
+
+    @Test
+    @DisplayName("P5 退库：办结清使用人转 IDLE，作废恢复原使用人")
+    void returnSettlesAndRollsBack() throws Exception {
+        String flow = "ZC-P23-RET-" + System.nanoTime();
+        String docCode = "TKP23-" + System.nanoTime();
+        String assetCode = "GDP23R-" + System.nanoTime();
+        String assetId = createAssetInStatus(assetCode, "IN_USE", "U2", "D1");
+        createOutboundDocIn("fixed-asset-doc-lists-back", docCode, assetId, flow);
+
+        push(body(flow, "RETURN", assetCode, ""));
+        Map<String, Object> settled = genericService.get("fixed-assets", assetId);
+        assertThat(text(settled.get("status"))).isEqualTo("IDLE");
+        assertThat(text(settled.get("userId"))).isEmpty();
+        voidFlow(flow, "RETURN", assetCode);
+        Map<String, Object> rolled = genericService.get("fixed-assets", assetId);
+        assertThat(text(rolled.get("status"))).isEqualTo("IN_USE");
+        assertThat(text(rolled.get("userId"))).isEqualTo("U2");
+    }
+
+    @Test
+    @DisplayName("P5 低值领用：办结扣库存，作废回补库存（updateQuietly 触发联动）")
+    void lowValueRequisitionSettlesAndRollsBackStock() throws Exception {
+        String flow = "ZC-P23-LV-" + System.nanoTime();
+        String docCode = "LQP23-" + System.nanoTime();
+        String itemCode = "WLP23-" + System.nanoTime();
+        String itemId = createLowValueItem(itemCode, 10);
+        String docId = createLowValueReq(docCode, itemId, flow, 3);
+
+        // 办结：领用扣减库存 10→7
+        push(body(flow, "REQUISITION", "", ""));
+        assertThat(((Number) genericService.get("low-value-items", itemId).get("stock")).intValue()).isEqualTo(7);
+        assertThat(text(genericService.get("low-value-requisition", docId).get("status"))).isEqualTo("DONE");
+
+        // 作废：DONE→REVOKED 触发库存反向回补 7→10
+        voidFlow(flow, "REQUISITION", "");
+        assertThat(((Number) genericService.get("low-value-items", itemId).get("stock")).intValue()).isEqualTo(10);
+        assertThat(text(genericService.get("low-value-requisition", docId).get("status"))).isEqualTo("REVOKED");
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private String createAsset(String code) {
@@ -244,6 +326,70 @@ class P23LiuxunCallbackSettlementTest {
         doc.put("externalStatus", "DRAFT_CREATED");
         doc.put("holdReason", "DRAFT_READY");
         return text(genericService.create(DOCS, doc).get("id"));
+    }
+
+    private String createAssetInStatus(String code, String status, String userId, String deptId) {
+        Map<String, Object> asset = new HashMap<>();
+        asset.put("code", code);
+        asset.put("name", "P23 回滚资产");
+        asset.put("category", "ELECTRONIC");
+        asset.put("companyId", "C1");
+        asset.put("deptId", deptId);
+        asset.put("userId", userId);
+        asset.put("status", status);
+        asset.put("original", 1000);
+        asset.put("net", 1000);
+        return text(genericService.create("fixed-assets", asset).get("id"));
+    }
+
+    private String createOutboundDocIn(String collection, String docCode, String assetId, String instanceCode) {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("code", docCode);
+        doc.put("name", "P23 出站单据");
+        doc.put("companyId", "C1");
+        doc.put("assetId", assetId);
+        doc.put("creatorId", "U1");
+        doc.put("status", "PROCESSING");
+        doc.put("approvalSource", "LIUXUN");
+        doc.put("externalFlowNo", instanceCode);
+        doc.put("externalStatus", "DRAFT_CREATED");
+        doc.put("holdReason", "DRAFT_READY");
+        return text(genericService.create(collection, doc).get("id"));
+    }
+
+    private String createLowValueItem(String code, int stock) {
+        Map<String, Object> item = new HashMap<>();
+        item.put("code", code);
+        item.put("name", "P23 低值物品");
+        item.put("category", "OFFICE");
+        item.put("companyId", "C1");
+        item.put("status", "NORMAL");
+        item.put("stock", stock);
+        item.put("reserved", 0);
+        return text(genericService.create("low-value-items", item).get("id"));
+    }
+
+    private String createLowValueReq(String docCode, String itemId, String instanceCode, int qty) {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("docNo", docCode);
+        doc.put("companyId", "C1");
+        doc.put("itemId", itemId);
+        doc.put("category", "OFFICE");
+        doc.put("quantity", qty);
+        doc.put("status", "PROCESSING");
+        doc.put("approvalSource", "LIUXUN");
+        doc.put("externalFlowNo", instanceCode);
+        doc.put("externalStatus", "DRAFT_CREATED");
+        doc.put("holdReason", "DRAFT_READY");
+        return text(genericService.create("low-value-requisition", doc).get("id"));
+    }
+
+    /** 推作废事件（FLOW_VOIDED）触发业务回滚 */
+    private void voidFlow(String instanceCode, String docType, String assetCode) throws Exception {
+        String body = "{\"instanceCode\":\"" + instanceCode + "\",\"docType\":\"" + docType
+                + "\",\"eventType\":\"FLOW_VOIDED\",\"eventSeq\":9,\"status\":8,"
+                + "\"items\":[{\"assetCode\":\"" + assetCode + "\"}]}";
+        push(body);
     }
 
     private String body(String instanceCode, String docType, String assetCode, String redirect) {

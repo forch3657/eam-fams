@@ -347,6 +347,62 @@
           "refCollection": null
         },
         {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
           "name": "returnDate",
           "type": "date",
           "required": false,
@@ -551,6 +607,62 @@
           "refCollection": null
         },
         {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
           "name": "borrowDocId",
           "type": "string",
           "required": false,
@@ -684,6 +796,62 @@
           "required": true,
           "unique": false,
           "enumName": "DOC_STATUS",
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
           "refCollection": null
         },
         {
@@ -863,6 +1031,62 @@
           "refCollection": null
         },
         {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
           "name": "changeType",
           "type": "enum",
           "required": false,
@@ -1012,6 +1236,62 @@
           "required": true,
           "unique": false,
           "enumName": "DOC_STATUS",
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
           "refCollection": null
         },
         {
@@ -1321,6 +1601,62 @@
         {
           "name": "counters",
           "type": "array",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
           "required": false,
           "unique": false,
           "enumName": null,
@@ -2891,6 +3227,62 @@
           "unique": false,
           "enumName": null,
           "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
         }
       ],
       "uniqueFields": [
@@ -3129,6 +3521,62 @@
         },
         {
           "name": "reason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
           "type": "string",
           "required": false,
           "unique": false,
@@ -5655,6 +6103,62 @@
           "required": true,
           "unique": false,
           "enumName": "DOC_STATUS",
+          "refCollection": null
+        },
+        {
+          "name": "approvalSource",
+          "type": "enum",
+          "required": false,
+          "unique": false,
+          "enumName": "APPROVAL_SOURCE",
+          "refCollection": null
+        },
+        {
+          "name": "externalFlowNo",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftId",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalDraftUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalApprovalUrl",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "externalStatus",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
+          "refCollection": null
+        },
+        {
+          "name": "holdReason",
+          "type": "string",
+          "required": false,
+          "unique": false,
+          "enumName": null,
           "refCollection": null
         }
       ],

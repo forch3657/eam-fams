@@ -43,7 +43,13 @@ public class LiuxunCallbackSettlementService {
     private static final String MODULE = "柳讯审批";
     private static final String ACTION = "出站草稿结算";
     private static final String ACTION_EVENT = "出站事件处理";
+    private static final String ACTION_SNAPSHOT = "出站结算快照";
     private static final String RESULT_PREFIX = "LIUXUN_SETTLE::";
+    private static final String SNAPSHOT_PREFIX = "LIUXUN_SNAPSHOT::";
+    /** 结算会改动的资产字段，作废/取消办结按快照精确回滚 */
+    private static final String[] SNAPSHOT_FIELDS = {
+            "status", "userId", "deptId", "location", "inboundDate"
+    };
 
     private final GenericService genericService;
 
@@ -142,23 +148,22 @@ public class LiuxunCallbackSettlementService {
         String redirect = firstNotBlank(text(payload.get("redirect")), text(payload.get("externalApprovalUrl")));
         String statusCode = text(payload.get("status"));
 
-        // 1) 推进本地单据到 DONE，写柳讯审批回执字段（逐字段 patch，绕开通用 CRUD 状态守卫）
-        genericService.patchField(collection, docId, "status", "DONE", null);
-        genericService.patchField(collection, docId, "finishTime", LocalDateTime.now(), null);
-        genericService.patchField(collection, docId, "externalStatus",
-                statusCode.isEmpty() ? "FLOW_COMPLETED" : statusCode, null);
-        if (!redirect.isEmpty()) {
-            genericService.patchField(collection, docId, "externalApprovalUrl", redirect, null);
-        }
+        // 1) 推进本地单据到 DONE，写柳讯审批回执字段
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("finishTime", LocalDateTime.now());
+        extras.put("externalStatus", statusCode.isEmpty() ? "FLOW_COMPLETED" : statusCode);
+        if (!redirect.isEmpty()) extras.put("externalApprovalUrl", redirect);
+        // 低值单据用 settleTime（表中无 finishTime 列），同步写一份供列表展示
+        if (collection.startsWith("low-value-")) extras.put("settleTime", LocalDateTime.now());
         // DRAFT_READY 是草稿就绪占用标记，审批完结后清空
-        if ("DRAFT_READY".equals(text(hit.get("holdReason")))) {
-            genericService.patchField(collection, docId, "holdReason", "", null);
-        }
+        if ("DRAFT_READY".equals(text(hit.get("holdReason")))) extras.put("holdReason", "");
+        advanceDocStatus(collection, docId, "DONE", extras);
 
-        // 2) 结算已有资产，不建卡
+        // 2) 结算已有资产，不建卡（先拍快照供作废/取消办结精确回滚）
         String assetId = text(hit.get("assetId"));
         List<Map<String, Object>> resultItems = new ArrayList<>();
         if (!assetId.isEmpty()) {
+            saveSnapshot(assetId, flowSerialNumber);
             settleExistingAsset(bizType, assetId, hit);
             String assetCode = firstNotBlank(text(hit.get("assetCode")), text(genericService.get(ASSETS, assetId).get("code")));
             Map<String, Object> item = new LinkedHashMap<>();
@@ -226,19 +231,19 @@ public class LiuxunCallbackSettlementService {
             default:
                 targetStatus = text(hit.get("status"));
         }
-        genericService.patchField(collection, docId, "status", targetStatus, null);
-        genericService.patchField(collection, docId, "holdReason", holdReason, null);
-        genericService.patchField(collection, docId, "externalStatus", event.getEventType(), null);
-        if (!redirect.isEmpty()) {
-            genericService.patchField(collection, docId, "externalApprovalUrl", redirect, null);
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("holdReason", holdReason);
+        extras.put("externalStatus", event.getEventType());
+        if (!redirect.isEmpty()) extras.put("externalApprovalUrl", redirect);
+        boolean finished = "REVOKED".equals(targetStatus) || "REJECTED".equals(targetStatus);
+        extras.put("finishTime", finished ? LocalDateTime.now() : null);
+        // 低值单据同步 settleTime；status 变化经 updateQuietly 触发库存结算/释放/回滚
+        if (collection.startsWith("low-value-")) {
+            extras.put("settleTime", finished ? LocalDateTime.now() : null);
         }
-        if ("REVOKED".equals(targetStatus) || "REJECTED".equals(targetStatus)) {
-            genericService.patchField(collection, docId, "finishTime", LocalDateTime.now(), null);
-        } else {
-            genericService.patchField(collection, docId, "finishTime", null, null);
-        }
+        advanceDocStatus(collection, docId, targetStatus, extras);
 
-        // 2) 业务回滚（仅作废/终止/取消办结），保守处理：只回退已结算的入库资产
+        // 2) 固定资产业务回滚（仅作废/终止/取消办结）：按快照精确恢复，低值由上面 status 流转自动回退库存
         if (rollbackBusiness && !assetId.isEmpty()) {
             rollbackAssetIfNeeded(bizType, assetId, bizFlowNo);
         }
@@ -254,18 +259,69 @@ public class LiuxunCallbackSettlementService {
         return new SettlementResult(docCode, Collections.emptyList(), false);
     }
 
-    /** 业务回滚：当前实现只回退入库已结算资产（IDLE→PENDING_INBOUND），其它类型仅留痕。 */
+    /**
+     * 业务回滚：按办结算时拍下的快照精确恢复资产字段（严格逆操作）。
+     *
+     * <p>只回滚本服务结算改过的字段，且仅当资产当前值仍等于结算后的值时才恢复——
+     * 若期间被其它业务改动过则跳过该字段，避免覆盖他人后续改动。找不到快照说明
+     * 该单据在柳讯方向从未真正落账，资产无需回滚、只留痕。</p>
+     */
     private void rollbackAssetIfNeeded(String bizType, String assetId, String bizFlowNo) {
-        Map<String, Object> asset = genericService.get(ASSETS, assetId);
-        String current = asset == null ? "" : text(asset.get("status"));
-        if ("INBOUND".equals(bizType) && "IDLE".equals(current)) {
-            genericService.patchField(ASSETS, assetId, "status", "PENDING_INBOUND", null);
-            genericService.patchField(ASSETS, assetId, "inboundDate", null, null);
-            log.info("[liuxun-settle] 入库业务回滚，资产回待入库 assetId={} flow={}", assetId, bizFlowNo);
-        } else {
-            log.info("[liuxun-settle] biz={} 资产状态={}，无需/暂不支持回滚 assetId={} flow={}",
-                    bizType, current, assetId, bizFlowNo);
+        Map<String, Object> snapshot = findSnapshot(bizFlowNo);
+        if (snapshot == null || snapshot.isEmpty()) {
+            log.info("[liuxun-settle] biz={} 无结算快照，资产无需回滚（仅留痕）assetId={} flow={}",
+                    bizType, assetId, bizFlowNo);
+            return;
         }
+        Map<String, Object> asset = genericService.get(ASSETS, assetId);
+        if (asset == null) {
+            log.warn("[liuxun-settle] 回滚时资产不存在 assetId={} flow={}", assetId, bizFlowNo);
+            return;
+        }
+        int restored = 0;
+        for (String field : SNAPSHOT_FIELDS) {
+            if (!snapshot.containsKey(field)) continue;
+            Object before = snapshot.get(field);
+            Object currentVal = asset.get(field);
+            if ("status".equals(field)) {
+                // status 有明确的结算后预期值：仅当当前仍处结算态才回滚，避免覆盖他人在途流转
+                Object after = snapshotValueAfter(field, before, bizType);
+                if (!sameValue(currentVal, after) && !sameValue(currentVal, before)) {
+                    log.info("[liuxun-settle] 资产状态已被其它业务改动，跳过回滚 assetId={} flow={} current={}",
+                            assetId, bizFlowNo, currentVal);
+                    continue;
+                }
+            } else if (sameValue(currentVal, before)) {
+                // 非状态字段已等于前值（未被结算改动或已回滚），无需再写
+                continue;
+            }
+            genericService.patchField(ASSETS, assetId, field, before, null);
+            restored++;
+        }
+        clearSnapshot(bizFlowNo);
+        log.info("[liuxun-settle] biz={} 业务回滚完成，恢复 {} 个字段 assetId={} flow={}",
+                bizType, restored, assetId, bizFlowNo);
+    }
+
+    /** 结算某字段后的预期值，用于判断当前资产是否仍处于本次结算的结果态 */
+    private Object snapshotValueAfter(String field, Object before, String bizType) {
+        if ("status".equals(field)) {
+            switch (bizType == null ? "" : bizType) {
+                case "INBOUND": return "IDLE";
+                case "DISPATCH": return "IN_USE";
+                case "BORROW": return "BORROWED";
+                case "RETURN": return "IDLE";
+                case "REPAIR": return "IN_USE";
+                case "DISPOSE": return "DISPOSED";
+                default: return before;
+            }
+        }
+        return before;
+    }
+
+    private static boolean sameValue(Object a, Object b) {
+        if (a == null || b == null) return a == b;
+        return text(a).equals(text(b));
     }
 
     /** 终态事件写审批轨迹（区分 AGREE/REJECT/VOID/TERMINATE）。 */
@@ -389,20 +445,95 @@ public class LiuxunCallbackSettlementService {
         return copy;
     }
 
-    /** 结算已有资产（不建卡）：入库 PENDING_INBOUND→IDLE 并补入库日期；其余类型仅留痕。 */
+    /**
+     * 结算已有资产（不建卡）：按内部审批 syncAssetLedger 的同口径落账。
+     *
+     * <p>固定资产单据逐字段 patch（同步已落账在单据 DONE 时做，这里只回写台账）；
+     * 低值单据的库存联动绑定在单据 status→DONE 上，由 settleCompleted 统一走
+     * updateQuietly 触发，故这里只处理固定资产。盘点一单多资产 + 派生建卡较复杂，
+     * 保守只留痕，待其真正接入柳讯时再补。</p>
+     */
     private void settleExistingAsset(String bizType, String assetId, Map<String, Object> doc) {
         Map<String, Object> asset = genericService.get(ASSETS, assetId);
-        String current = asset == null ? "" : text(asset.get("status"));
-        if ("INBOUND".equals(bizType)) {
-            if ("PENDING_INBOUND".equals(current)) {
+        if (asset == null) {
+            log.warn("[liuxun-settle] 结算时资产不存在 assetId={} biz={}", assetId, bizType);
+            return;
+        }
+        String current = text(asset.get("status"));
+        switch (bizType == null ? "" : bizType) {
+            case "INBOUND":
+                if ("PENDING_INBOUND".equals(current)) {
+                    genericService.patchField(ASSETS, assetId, "status", "IDLE", null);
+                    genericService.patchField(ASSETS, assetId, "inboundDate", LocalDate.now().toString(), null);
+                    log.info("[liuxun-settle] 入库结算，账外资产转空闲 assetId={}", assetId);
+                }
+                break;
+            case "DISPATCH":
+                String receiver = firstNotBlank(text(doc.get("receiverId")), text(doc.get("userId")));
+                if (!receiver.isEmpty()) genericService.patchField(ASSETS, assetId, "userId", receiver, null);
+                if (!text(doc.get("deptId")).isEmpty()) genericService.patchField(ASSETS, assetId, "deptId", doc.get("deptId"), null);
+                genericService.patchField(ASSETS, assetId, "status", "IN_USE", null);
+                log.info("[liuxun-settle] 派发结算，资产落使用人/部门并转使用中 assetId={}", assetId);
+                break;
+            case "RETURN":
+                genericService.patchField(ASSETS, assetId, "userId", null, null);
                 genericService.patchField(ASSETS, assetId, "status", "IDLE", null);
-                genericService.patchField(ASSETS, assetId, "inboundDate", LocalDate.now().toString(), null);
-                log.info("[liuxun-settle] 入库结算，账外资产转空闲 assetId={}", assetId);
-            } else {
-                log.info("[liuxun-settle] 入库资产已结算或状态非待入库，跳过 status={} assetId={}", current, assetId);
-            }
+                log.info("[liuxun-settle] 退库结算，资产清空使用人转空闲 assetId={}", assetId);
+                break;
+            case "BORROW":
+                genericService.patchField(ASSETS, assetId, "status", "BORROWED", null);
+                log.info("[liuxun-settle] 借出结算，资产转借出中 assetId={}", assetId);
+                break;
+            case "TRANSFER":
+                patchIfPresent(doc, assetId, "toDeptId", "deptId");
+                patchIfPresent(doc, assetId, "toUserId", "userId");
+                patchIfPresent(doc, assetId, "toLocation", "location");
+                log.info("[liuxun-settle] 调拨结算，资产归属字段更新 assetId={}", assetId);
+                break;
+            case "REPAIR":
+                if ("REPAIRING".equals(current)) {
+                    genericService.patchField(ASSETS, assetId, "status", "IN_USE", null);
+                    log.info("[liuxun-settle] 维修结算，资产恢复使用中 assetId={}", assetId);
+                }
+                break;
+            case "DISPOSE":
+                if ("PENDING_WRITE_OFF".equals(current)) {
+                    genericService.patchField(ASSETS, assetId, "status", "DISPOSED", null);
+                    log.info("[liuxun-settle] 处置结算，资产转已核销 assetId={}", assetId);
+                }
+                break;
+            default:
+                log.info("[liuxun-settle] biz={} 出站结算仅留痕，资产状态未改 assetId={}", bizType, assetId);
+        }
+    }
+
+    private void patchIfPresent(Map<String, Object> doc, String assetId, String from, String to) {
+        Object value = doc.get(from);
+        if (value != null && !text(value).isEmpty()) {
+            genericService.patchField(ASSETS, assetId, to, value, null);
+        }
+    }
+
+    /**
+     * 推进单据状态并附带回执字段。固定资产单据走 patchField（服务端结算自带轨迹、绕开 CRUD 状态守卫）；
+     * 低值单据的库存联动绑定在 status 变化上，必须走 updateQuietly 才能触发结算/释放预占。
+     *
+     * @param extraFields 除 status 外要写入的字段（不要含 status）
+     */
+    private void advanceDocStatus(String collection, String docId, String targetStatus,
+                                  Map<String, Object> extraFields) {
+        if (collection != null && collection.startsWith("low-value-")) {
+            Map<String, Object> row = new LinkedHashMap<>(genericService.get(collection, docId));
+            row.put("status", targetStatus);
+            if (extraFields != null) row.putAll(extraFields);
+            genericService.updateQuietly(collection, docId, row);
         } else {
-            log.info("[liuxun-settle] biz={} 出站结算暂只留痕，资产状态未改 assetId={}", bizType, assetId);
+            genericService.patchField(collection, docId, "status", targetStatus, null);
+            if (extraFields != null) {
+                for (Map.Entry<String, Object> e : extraFields.entrySet()) {
+                    genericService.patchField(collection, docId, e.getKey(), e.getValue(), null);
+                }
+            }
         }
     }
 
@@ -424,6 +555,69 @@ public class LiuxunCallbackSettlementService {
             genericService.createIndependent(APPROVALS, row);
         } catch (RuntimeException e) {
             log.warn("[liuxun-settle] 审批轨迹写入失败: {}", e.getMessage());
+        }
+    }
+
+    /** 结算前拍下资产关键字段前值，供作废/取消办结精确回滚（幂等：同 flowNo 只存一次）。 */
+    private void saveSnapshot(String assetId, String flowSerialNumber) {
+        if (findSnapshot(flowSerialNumber) != null) return;
+        Map<String, Object> asset = genericService.get(ASSETS, assetId);
+        if (asset == null) return;
+        try {
+            Map<String, Object> snap = new LinkedHashMap<>();
+            for (String field : SNAPSHOT_FIELDS) {
+                snap.put(field, asset.get(field));
+            }
+            Map<String, Object> row = new HashMap<>();
+            row.put("module", MODULE);
+            row.put("action", ACTION_SNAPSHOT);
+            row.put("target", flowSerialNumber);
+            row.put("result", "SUCCESS");
+            row.put("operator", "liuxun");
+            row.put("detail", SNAPSHOT_PREFIX
+                    + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(snap));
+            genericService.createIndependent(LOGS, row);
+        } catch (Exception e) {
+            log.warn("[liuxun-settle] 结算快照保存失败 flow={}: {}", flowSerialNumber, e.getMessage());
+        }
+    }
+
+    /** 读取结算快照；返回字段→前值。找不到返回 null。 */
+    private Map<String, Object> findSnapshot(String flowSerialNumber) {
+        Map<String, String[]> q = new HashMap<>();
+        q.put("module", new String[]{MODULE});
+        q.put("action", new String[]{ACTION_SNAPSHOT});
+        q.put("target", new String[]{flowSerialNumber});
+        List<Map<String, Object>> rows = genericService.listInternal(LOGS, q);
+        for (Map<String, Object> row : rows) {
+            String detail = text(row.get("detail"));
+            int at = detail.indexOf(SNAPSHOT_PREFIX);
+            if (at < 0) continue;
+            try {
+                Map<String, Object> snap = new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readValue(detail.substring(at + SNAPSHOT_PREFIX.length()), Map.class);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> typed = (Map<String, Object>) snap;
+                return typed;
+            } catch (Exception e) {
+                log.warn("[liuxun-settle] 结算快照解析失败 flow={}", flowSerialNumber);
+            }
+        }
+        return null;
+    }
+
+    /** 回滚后标记快照已消费，避免再次回滚覆盖后续业务（按 target 清理本 flow 的快照日志）。 */
+    private void clearSnapshot(String flowSerialNumber) {
+        Map<String, String[]> q = new HashMap<>();
+        q.put("module", new String[]{MODULE});
+        q.put("action", new String[]{ACTION_SNAPSHOT});
+        q.put("target", new String[]{flowSerialNumber});
+        for (Map<String, Object> row : genericService.listInternal(LOGS, q)) {
+            try {
+                genericService.remove(LOGS, text(row.get("id")));
+            } catch (RuntimeException e) {
+                log.warn("[liuxun-settle] 快照清理失败: {}", e.getMessage());
+            }
         }
     }
 

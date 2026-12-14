@@ -331,6 +331,20 @@ ok(!res.ok, '六动作：作废后不应能再提交')
   eq(doc.holdReason, 'DRAFT_READY', '三分支：柳讯草稿创建后应标记为 DRAFT_READY')
   ok(approvalsOfDoc('alloc', doc.id).some(a => a.stepName === '提交至柳讯审批'), '三分支：柳讯提交轨迹应标明渠道')
 
+  // 同口径（9.1）：mock 分支柳讯提交写回的外部字段集必须与 API 分支（ApprovalService 提交）一致。
+  // API 分支写 approvalSource/externalDraftId/externalFlowNo/externalDraftUrl/externalStatus=DRAFT_CREATED/holdReason=DRAFT_READY。
+  eq(doc.externalStatus, 'DRAFT_CREATED', '同口径：mock 柳讯提交应写 externalStatus=DRAFT_CREATED')
+  ok(String(doc.externalDraftId || '').startsWith('MOCK-DRAFT-'), '同口径：mock 应写 externalDraftId')
+  ok(String(doc.externalFlowNo || '').startsWith('MOCK-FLOW-'), '同口径：mock 应写 externalFlowNo')
+  eq(doc.externalDraftUrl, `mock://liuxun/draft/${doc.externalDraftId}`, '同口径：mock 应写 externalDraftUrl')
+  // 草稿阶段 externalApprovalUrl 为空（审批单地址要等用户在柳讯发起后才有），与 API 分支一致
+  ok(!doc.externalApprovalUrl, '同口径：草稿阶段 externalApprovalUrl 应为空')
+  // 返回值签名与 API 分支一致：approvalMode/draftId/instanceCode/pageUrl
+  eq(res.approvalMode, 'LIUXUN', '同口径：返回 approvalMode=LIUXUN')
+  eq(res.draftId, doc.externalDraftId, '同口径：返回 draftId 与写回的 externalDraftId 一致')
+  eq(res.instanceCode, doc.externalFlowNo, '同口径：返回 instanceCode 与写回的 externalFlowNo 一致')
+  eq(res.pageUrl, doc.externalDraftUrl, '同口径：返回 pageUrl 与写回的 externalDraftUrl 一致')
+
   // 柳讯来源单据不能再走本地审批动作
   res = await actOn(doc, 'alloc', 'DISPATCH', 'approve')
   ok(!res.ok && res.message.includes('由柳讯审批'), '三分支：柳讯来源单据应拒绝本地审批')
