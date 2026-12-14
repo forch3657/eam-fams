@@ -30,8 +30,10 @@ import java.util.UUID;
  * <p>路径 /api/liuxun/flow-callback，在 fams.security.permit-all 中放行：
  * 柳讯出站调用时没有本地 JWT，鉴权靠 HMAC-SHA1 签名（见 {@link LiuxunCallbackVerifier}）。</p>
  *
- * <p>阶段二：验签 → 参数校验 → 同步建卡落账（幂等/留痕/审批记录由 {@link LiuxunInboundLandingService} 处理）
- * → ack 带资产编码。5 秒内返回，建卡失败整体回滚。</p>
+ * <p>分流：验签 → 参数校验 → 先按「我方发起草稿」方向结算已有单据
+ * （{@link LiuxunCallbackSettlementService}，审定实际应用，只结算不建卡）；
+ * 未命中才落入早期「柳讯主动发起 → 本地直落建卡」留档路径（{@link LiuxunInboundLandingService}）。
+ * → ack 带资产编码，5 秒内返回。</p>
  */
 @Slf4j
 @RestController
@@ -44,6 +46,7 @@ public class LiuxunCallbackController {
 
     private final LiuxunProperties properties;
     private final LiuxunInboundLandingService landingService;
+    private final LiuxunCallbackSettlementService settlementService;
 
     /**
      * 流程完成推送：验签 + 幂等 + 留痕 + ack。必须在 5 秒内返回（对接说明 3.2）。
@@ -77,8 +80,11 @@ public class LiuxunCallbackController {
             return fail(HttpStatus.BAD_REQUEST, 400, "请求体无法解析");
         }
         Map<String, Object> payload = asMap(parsed);
-        String flowSerialNumber = text(payload.get("flowSerialNumber"));
-        if (flowSerialNumber.isEmpty()) {
+        // 审批单唯一编号：V2 我方发起草稿用 instanceCode（= 出站回写的 externalFlowNo），
+        // V1 柳讯主动发起用 flowSerialNumber（留档路径）。两者兼容，优先 V2。
+        String bizFlowNo = firstNotBlank(text(payload.get("instanceCode")), text(payload.get("flowSerialNumber")));
+        if (bizFlowNo.isEmpty()) {
+            // 文案保留 V1 口径，兼容既有对接与测试
             return fail(HttpStatus.BAD_REQUEST, 400, "flowSerialNumber 不能为空");
         }
 
@@ -88,22 +94,31 @@ public class LiuxunCallbackController {
             return fail(HttpStatus.BAD_REQUEST, 400, "docType 不能为空");
         }
 
-        // 4) 业务明细 + 建卡落账（同步，5 秒内）：幂等/留痕/审批记录由直落服务统一处理
+        // 4) 分流：先按「我方发起草稿」方向结算已有单据（审定实际应用）；
+        //    未命中才落入早期「柳讯主动发起 → 本地直落建卡」留档路径。
         List<Map<String, Object>> lines = allItems(payload);
         String applicant = text(payload.get("applicant"));
         if (applicant.isEmpty()) {
             applicant = text(payload.get("initiator"));
         }
         try {
+            LiuxunCallbackSettlementService.SettlementResult settled =
+                    settlementService.settleIfOutbound(bizFlowNo, payload, lines, text(docType));
+            if (settled != null) {
+                log.info("[liuxun-callback] 出站草稿结算命中，不建卡: {}", bizFlowNo);
+                return ackLanded(bizFlowNo, settled.getDocCode(), settled.getItems());
+            }
+            // 未命中出站单据：早期入站直落（留档，不启用为新接入方式）
+            log.warn("[liuxun-callback] 未命中出站单据，落入入站直落留档路径: {}", bizFlowNo);
             LiuxunInboundLandingService.LandingResult landed =
-                    landingService.land(flowSerialNumber, payload, lines, applicant);
-            return ackLanded(flowSerialNumber, landed);
+                    landingService.land(bizFlowNo, payload, lines, applicant);
+            return ackLanded(bizFlowNo, landed.getDocCode(), landed.getItems());
         } catch (ApiException e) {
-            log.warn("[liuxun-callback] 落账失败: {} - {}", flowSerialNumber, e.getMessage());
+            log.warn("[liuxun-callback] 落账失败: {} - {}", bizFlowNo, e.getMessage());
             return fail(HttpStatus.valueOf(e.getCode() >= 400 && e.getCode() < 600 ? e.getCode() : 500),
                     e.getCode(), e.getMessage());
         } catch (RuntimeException e) {
-            log.error("[liuxun-callback] 落账异常: {}", flowSerialNumber, e);
+            log.error("[liuxun-callback] 落账异常: {}", bizFlowNo, e);
             return fail(HttpStatus.INTERNAL_SERVER_ERROR, 500, "入库落账失败：" + e.getMessage());
         }
     }
@@ -135,12 +150,18 @@ public class LiuxunCallbackController {
     /** 成功 ack：HTTP 200 + 信封 code=0 + data 带 docCode/items[].assetCode */
     private ResponseEntity<R<Map<String, Object>>> ackLanded(
             String flowSerialNumber, LiuxunInboundLandingService.LandingResult landed) {
+        return ackLanded(flowSerialNumber, landed.getDocCode(), landed.getItems());
+    }
+
+    /** 成功 ack（出站结算与入站直落共用） */
+    private ResponseEntity<R<Map<String, Object>>> ackLanded(
+            String flowSerialNumber, String docCode, List<Map<String, Object>> items) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("messageId", "MSG-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
         data.put("receiveTime", LocalDateTime.now().format(TIME_FMT));
         data.put("flowId", flowSerialNumber);
-        data.put("docCode", landed.getDocCode());
-        data.put("items", landed.getItems());
+        data.put("docCode", docCode);
+        data.put("items", items);
         return ResponseEntity.ok(R.ok(data));
     }
 
@@ -170,6 +191,14 @@ public class LiuxunCallbackController {
 
     private static String text(Object value) {
         return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static String firstNotBlank(String... values) {
+        if (values == null) return "";
+        for (String v : values) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
     }
 
     /** Authorization 脱敏：保留 token 前缀与 serverName，签名只留长度（密钥不进日志） */
