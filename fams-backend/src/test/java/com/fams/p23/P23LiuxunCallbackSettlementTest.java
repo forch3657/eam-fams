@@ -141,6 +141,81 @@ class P23LiuxunCallbackSettlementTest {
         assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("IDLE");
     }
 
+    @Test
+    @DisplayName("事件分流：进度事件(NODE_ENTER)被忽略，单据仍 PROCESSING、资产不落账")
+    void progressEventIgnored() throws Exception {
+        String flow = "ZC-P23-PROG-" + System.nanoTime();
+        String docCode = "RKP23PG-" + System.nanoTime();
+        String assetCode = "GDP23PG-" + System.nanoTime();
+        String assetId = createAsset(assetCode);
+        String docId = createOutboundDoc(docCode, assetId, flow);
+
+        String body = "{\"instanceCode\":\"" + flow + "\",\"docType\":\"INBOUND\",\"eventType\":\"NODE_ENTER\","
+                + "\"eventSeq\":1,\"status\":2,\"items\":[{\"assetCode\":\"" + assetCode + "\"}]}";
+        push(body);
+
+        assertThat(text(genericService.get(DOCS, docId).get("status"))).isEqualTo("PROCESSING");
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("PENDING_INBOUND");
+    }
+
+    @Test
+    @DisplayName("事件分流：撤回(FLOW_WITHDRAWN)保持 PROCESSING + holdReason=WITHDRAWN，资产仍占用")
+    void withdrawnKeepsOccupied() throws Exception {
+        String flow = "ZC-P23-WD-" + System.nanoTime();
+        String docCode = "RKP23WD-" + System.nanoTime();
+        String assetCode = "GDP23WD-" + System.nanoTime();
+        String assetId = createAsset(assetCode);
+        String docId = createOutboundDoc(docCode, assetId, flow);
+
+        String body = "{\"instanceCode\":\"" + flow + "\",\"docType\":\"INBOUND\",\"eventType\":\"FLOW_WITHDRAWN\","
+                + "\"eventSeq\":2,\"status\":7,\"items\":[{\"assetCode\":\"" + assetCode + "\"}]}";
+        push(body);
+
+        Map<String, Object> doc = genericService.get(DOCS, docId);
+        assertThat(text(doc.get("status"))).isEqualTo("PROCESSING");
+        assertThat(text(doc.get("holdReason"))).isEqualTo("WITHDRAWN");
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("PENDING_INBOUND");
+    }
+
+    @Test
+    @DisplayName("事件分流：作废(FLOW_VOIDED)单据 REVOKED，业务回滚")
+    void voidedRollsBack() throws Exception {
+        String flow = "ZC-P23-VD-" + System.nanoTime();
+        String docCode = "RKP23VD-" + System.nanoTime();
+        String assetCode = "GDP23VD-" + System.nanoTime();
+        String assetId = createAsset(assetCode);
+        String docId = createOutboundDoc(docCode, assetId, flow);
+
+        // 先办结结算
+        push(body(flow, "INBOUND", assetCode, ""));
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("IDLE");
+
+        // 再推作废
+        String body = "{\"instanceCode\":\"" + flow + "\",\"docType\":\"INBOUND\",\"eventType\":\"FLOW_VOIDED\","
+                + "\"eventSeq\":3,\"status\":8,\"items\":[{\"assetCode\":\"" + assetCode + "\"}]}";
+        push(body);
+
+        assertThat(text(genericService.get(DOCS, docId).get("status"))).isEqualTo("REVOKED");
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("PENDING_INBOUND");
+    }
+
+    @Test
+    @DisplayName("事件分流：未知事件不识别时不落账、不建卡")
+    void unknownEventIgnored() throws Exception {
+        String flow = "ZC-P23-UNK-" + System.nanoTime();
+        String docCode = "RKP23UNK-" + System.nanoTime();
+        String assetCode = "GDP23UNK-" + System.nanoTime();
+        String assetId = createAsset(assetCode);
+        String docId = createOutboundDoc(docCode, assetId, flow);
+
+        String body = "{\"instanceCode\":\"" + flow + "\",\"docType\":\"INBOUND\",\"eventType\":\"WHAT_EVER\","
+                + "\"status\":999,\"items\":[{\"assetCode\":\"" + assetCode + "\"}]}";
+        push(body);
+
+        assertThat(text(genericService.get(DOCS, docId).get("status"))).isEqualTo("PROCESSING");
+        assertThat(text(genericService.get("fixed-assets", assetId).get("status"))).isEqualTo("PENDING_INBOUND");
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private String createAsset(String code) {

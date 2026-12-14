@@ -42,6 +42,7 @@ public class LiuxunCallbackSettlementService {
     private static final String LOGS = "operation-logs";
     private static final String MODULE = "柳讯审批";
     private static final String ACTION = "出站草稿结算";
+    private static final String ACTION_EVENT = "出站事件处理";
     private static final String RESULT_PREFIX = "LIUXUN_SETTLE::";
 
     private final GenericService genericService;
@@ -50,33 +51,85 @@ public class LiuxunCallbackSettlementService {
     public static class SettlementResult {
         private final String docCode;
         private final List<Map<String, Object>> items;
+        /** 是否发生台账结算；进度/未知事件为 false（已处理但不落账，避免落入站建卡） */
+        private final boolean settled;
 
         public SettlementResult(String docCode, List<Map<String, Object>> items) {
+            this(docCode, items, true);
+        }
+
+        public SettlementResult(String docCode, List<Map<String, Object>> items, boolean settled) {
             this.docCode = docCode;
             this.items = items;
+            this.settled = settled;
         }
 
         public String getDocCode() { return docCode; }
         public List<Map<String, Object>> getItems() { return items; }
+        public boolean isSettled() { return settled; }
     }
 
     /**
-     * 尝试按出站来源结算。命中本地 LIUXUN 单据则结算并返回结果；
-     * 未命中返回 {@code null}，由调用方决定是否落入早期入站直落（留档路径）。
+     * 回调统一入口：按事件码表分流。
+     *
+     * <p>只有 `FLOW_COMPLETED` 触发台账结算；撤回/驳回/作废/取消办结/终止只推进本地单据状态与轨迹；
+     * 进度事件与无法识别的事件一律忽略（不落账、也不落入站建卡）。</p>
+     *
+     * @return 命中本地出站单据返回结果；未命中返回 {@code null}（调用方落入站直落留档路径）
      */
     @Transactional
-    public SettlementResult settleIfOutbound(String flowSerialNumber, Map<String, Object> payload,
+    public SettlementResult handleCallback(String bizFlowNo, Map<String, Object> payload,
+                                           List<Map<String, Object>> lines, String docType) {
+        LiuxunCallbackEvent event = LiuxunCallbackEvent.resolve(text(payload.get("eventType")), payload.get("status"));
+        Map<String, Object> hit = findOutboundDoc(bizFlowNo, payload, lines, docType);
+        if (hit == null) {
+            return null;
+        }
+        String docCode = firstNotBlank(text(hit.get("code")), text(hit.get("docNo")));
+        if (event == null) {
+            // 事件无法识别：保守不落账、不建卡，仅告警
+            log.warn("[liuxun-settle] 事件码无法识别（eventType/status），忽略且不落账: {} eventType={} status={}",
+                    bizFlowNo, text(payload.get("eventType")), text(payload.get("status")));
+            return new SettlementResult(docCode, Collections.emptyList(), false);
+        }
+        switch (event) {
+            case FLOW_COMPLETED:
+                return settleCompleted(bizFlowNo, payload, lines, docType, hit, event);
+            case FLOW_SUBMITTED:
+            case NODE_ENTER:
+            case NODE_EXIT:
+                // 进度事件：不驱动台账、不改单据状态
+                log.info("[liuxun-settle] 进度事件忽略: {} event={}", bizFlowNo, event.getEventType());
+                return new SettlementResult(docCode, Collections.emptyList(), false);
+            case FLOW_WITHDRAWN:
+            case FLOW_REJECTED:
+            case FLOW_VOIDED:
+            case FLOW_UNCOMPLETED:
+            case FLOW_TERMINATED:
+                return applyStateEvent(bizFlowNo, payload, hit, event);
+            default:
+                return new SettlementResult(docCode, Collections.emptyList(), false);
+        }
+    }
+
+    /** 办结结算：推进 DONE + 结算已有资产 + 幂等（原 settleIfOutbound 逻辑）。 */
+    @Transactional
+    public SettlementResult settleIfOutbound(String bizFlowNo, Map<String, Object> payload,
                                              List<Map<String, Object>> lines, String docType) {
+        return handleCallback(bizFlowNo, payload, lines, docType);
+    }
+
+    /**
+     * 办结结算：幂等推进 DONE + 结算已有资产 + 写终态轨迹（只有 FLOW_COMPLETED 走这里）。
+     */
+    private SettlementResult settleCompleted(String flowSerialNumber, Map<String, Object> payload,
+                                             List<Map<String, Object>> lines, String docType,
+                                             Map<String, Object> hit, LiuxunCallbackEvent event) {
         // 幂等：已有结算结果直接返回
         SettlementResult existing = findResult(flowSerialNumber);
         if (existing != null) {
             log.info("[liuxun-settle] 幂等命中，返回首次结果: {}", flowSerialNumber);
             return existing;
-        }
-
-        Map<String, Object> hit = findOutboundDoc(flowSerialNumber, payload, lines, docType);
-        if (hit == null) {
-            return null;
         }
 
         String collection = text(hit.get("__collection"));
@@ -122,6 +175,143 @@ public class LiuxunCallbackSettlementService {
         log.info("[liuxun-settle] 结算完成: {} doc={} biz={} 资产 {} 项",
                 flowSerialNumber, docCode, bizType, resultItems.size());
         return result;
+    }
+
+    /**
+     * 非办结终态/撤回事件：按协议推进本地单据状态与轨迹，不做新增落账。
+     * 作废/终止/取消办结才回滚业务副作用；撤回保持占用、驳回释放占用都不回滚已结算资产以外的数据。
+     */
+    private SettlementResult applyStateEvent(String bizFlowNo, Map<String, Object> payload,
+                                             Map<String, Object> hit, LiuxunCallbackEvent event) {
+        // 事件幂等：同一审批单 + 事件类型 + eventSeq 只处理一次
+        String eventSeq = text(payload.get("eventSeq"));
+        String idempotentKey = bizFlowNo + ":" + event.getEventType() + (eventSeq.isEmpty() ? "" : ":" + eventSeq);
+        if (findEventResult(idempotentKey)) {
+            log.info("[liuxun-settle] 事件幂等命中，忽略: {}", idempotentKey);
+            String dc = firstNotBlank(text(hit.get("code")), text(hit.get("docNo")));
+            return new SettlementResult(dc, Collections.emptyList(), false);
+        }
+
+        String collection = text(hit.get("__collection"));
+        String docId = text(hit.get("id"));
+        String docCode = firstNotBlank(text(hit.get("code")), text(hit.get("docNo")));
+        String bizType = text(hit.get("bizType"));
+        if (bizType.isEmpty()) {
+            bizType = ApprovalSupport.bizTypeOf(ApprovalSupport.docKeyOf(collection));
+        }
+        String redirect = firstNotBlank(text(payload.get("redirect")), text(payload.get("externalApprovalUrl")));
+        String assetId = text(hit.get("assetId"));
+
+        // 1) 单据状态
+        String targetStatus;
+        String holdReason = "";
+        boolean rollbackBusiness = false;
+        switch (event) {
+            case FLOW_WITHDRAWN:
+                targetStatus = "PROCESSING";       // 撤回保持占用
+                holdReason = "WITHDRAWN";
+                break;
+            case FLOW_REJECTED:
+                targetStatus = "REJECTED";         // 驳回：释放占用，不落账
+                break;
+            case FLOW_VOIDED:
+            case FLOW_TERMINATED:
+                targetStatus = "REVOKED";          // 作废/终止：终态
+                rollbackBusiness = true;
+                break;
+            case FLOW_UNCOMPLETED:
+                targetStatus = "PROCESSING";       // 取消办结：回退到账前占用
+                rollbackBusiness = true;
+                break;
+            default:
+                targetStatus = text(hit.get("status"));
+        }
+        genericService.patchField(collection, docId, "status", targetStatus, null);
+        genericService.patchField(collection, docId, "holdReason", holdReason, null);
+        genericService.patchField(collection, docId, "externalStatus", event.getEventType(), null);
+        if (!redirect.isEmpty()) {
+            genericService.patchField(collection, docId, "externalApprovalUrl", redirect, null);
+        }
+        if ("REVOKED".equals(targetStatus) || "REJECTED".equals(targetStatus)) {
+            genericService.patchField(collection, docId, "finishTime", LocalDateTime.now(), null);
+        } else {
+            genericService.patchField(collection, docId, "finishTime", null, null);
+        }
+
+        // 2) 业务回滚（仅作废/终止/取消办结），保守处理：只回退已结算的入库资产
+        if (rollbackBusiness && !assetId.isEmpty()) {
+            rollbackAssetIfNeeded(bizType, assetId, bizFlowNo);
+        }
+
+        // 3) 轨迹（终态写审批记录；撤回/取消办结不写终态轨迹，只留 operation-log）
+        if (event.isTerminal()) {
+            writeStateApproval(docKeyOf(collection), docId, docCode, bizType, bizFlowNo, event, redirect);
+        }
+        saveEventResult(idempotentKey, docCode);
+
+        log.info("[liuxun-settle] 事件处理完成: {} event={} -> {} doc={}",
+                bizFlowNo, event.getEventType(), targetStatus, docCode);
+        return new SettlementResult(docCode, Collections.emptyList(), false);
+    }
+
+    /** 业务回滚：当前实现只回退入库已结算资产（IDLE→PENDING_INBOUND），其它类型仅留痕。 */
+    private void rollbackAssetIfNeeded(String bizType, String assetId, String bizFlowNo) {
+        Map<String, Object> asset = genericService.get(ASSETS, assetId);
+        String current = asset == null ? "" : text(asset.get("status"));
+        if ("INBOUND".equals(bizType) && "IDLE".equals(current)) {
+            genericService.patchField(ASSETS, assetId, "status", "PENDING_INBOUND", null);
+            genericService.patchField(ASSETS, assetId, "inboundDate", null, null);
+            log.info("[liuxun-settle] 入库业务回滚，资产回待入库 assetId={} flow={}", assetId, bizFlowNo);
+        } else {
+            log.info("[liuxun-settle] biz={} 资产状态={}，无需/暂不支持回滚 assetId={} flow={}",
+                    bizType, current, assetId, bizFlowNo);
+        }
+    }
+
+    /** 终态事件写审批轨迹（区分 AGREE/REJECT/VOID/TERMINATE）。 */
+    private void writeStateApproval(String docKey, String docId, String docCode, String bizType,
+                                    String bizFlowNo, LiuxunCallbackEvent event, String redirect) {
+        try {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("docKey", docKey == null ? "inbound" : docKey);
+            row.put("docId", docId);
+            row.put("docCode", docCode.isEmpty() ? bizFlowNo : docCode);
+            row.put("bizType", bizType);
+            row.put("stepKey", "liuxun-flow-" + event.getEventType());
+            row.put("stepName", "柳讯" + event.getDescription());
+            row.put("result", event.getApproveResult());
+            row.put("comment", "柳讯事件 " + event.getEventType() + "（" + bizFlowNo + "）"
+                    + (redirect.isEmpty() ? "" : "，审批单：" + redirect));
+            row.put("approverName", "柳讯审批");
+            row.put("time", LocalDateTime.now());
+            genericService.createIndependent(APPROVALS, row);
+        } catch (RuntimeException e) {
+            log.warn("[liuxun-settle] 终态轨迹写入失败: {}", e.getMessage());
+        }
+    }
+
+    /** 事件幂等查询：operation-logs 中 target = 审批单号:事件:序号。 */
+    private boolean findEventResult(String key) {
+        Map<String, String[]> q = new HashMap<>();
+        q.put("module", new String[]{MODULE});
+        q.put("action", new String[]{ACTION_EVENT});
+        q.put("target", new String[]{key});
+        return !genericService.listInternal(LOGS, q).isEmpty();
+    }
+
+    private void saveEventResult(String key, String docCode) {
+        try {
+            Map<String, Object> row = new HashMap<>();
+            row.put("module", MODULE);
+            row.put("action", ACTION_EVENT);
+            row.put("target", key);
+            row.put("result", "SUCCESS");
+            row.put("operator", "liuxun");
+            row.put("detail", "docCode=" + docCode);
+            genericService.createIndependent(LOGS, row);
+        } catch (Exception e) {
+            log.warn("[liuxun-settle] 事件幂等记录保存失败: {}", e.getMessage());
+        }
     }
 
     /**
