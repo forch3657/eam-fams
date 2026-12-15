@@ -9,7 +9,7 @@
       <div class="wb-ops">
         <span class="wb-updated">数据更新于 {{ updatedAt }}</span>
         <el-tooltip content="刷新数据" placement="bottom">
-          <el-button :loading="workbench.loading" :icon="Refresh" circle text @click="refresh" />
+          <el-button class="wb-refresh" :loading="workbench.loading" :icon="Refresh" circle @click="refresh" />
         </el-tooltip>
       </div>
     </div>
@@ -215,6 +215,16 @@ onMounted(async () => {
 .wb-role { font-weight: 500; }
 .wb-ops { display: flex; align-items: center; gap: 12px; }
 .wb-updated { font-size: 12px; color: var(--t-weak); }
+/* 刷新按钮：用功能绿实心标识，避免小图标在页头难被发现 */
+.wb-refresh {
+  --el-button-bg-color: var(--c-success);
+  --el-button-border-color: var(--c-success);
+  --el-button-hover-bg-color: #128a4b;
+  --el-button-hover-border-color: #128a4b;
+  --el-button-active-bg-color: #0f7541;
+  --el-button-active-border-color: #0f7541;
+  color: #fff;
+}
 
 /* 行动条：列数随可见项自动增减（角色缺 wm:todo / wm:alert 时不留空位） */
 .wb-stats {
