@@ -20,6 +20,10 @@
           查询
         </el-button>
         <el-button @click="resetSearch">重置</el-button>
+        <el-button @click="refreshList" :loading="col.loading">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
         <el-button type="primary" @click="openDialog()" v-if="perm">
           <el-icon><Plus /></el-icon>
           新增单据
@@ -278,7 +282,7 @@
  */
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Search, Refresh } from '@element-plus/icons-vue'
 import { useCollection } from '../../composables/useCollection'
 import { COLLECTION, dataService } from '../../services'
 import { optionsOf, labelOf, DOC_EDITABLE_STATUS } from '../../constants/enums'
@@ -805,12 +809,27 @@ async function onApprovalAct({ action, comment, targetUserId }) {
 function onDocsChanged(e) {
   if (e?.detail === props.docKey) col.load()
 }
+function refreshList() {
+  col.load()
+}
+
+// 30 秒轮询：柳讯等外部审批是异步回调改库，页面停留时自动刷新状态。
+// 跳过弹窗编辑中、页面在后台、上一次加载未结束，避免打断输入和叠加请求。
+let refreshTimer = null
+const REFRESH_INTERVAL_MS = 30000
 onMounted(() => {
   window.addEventListener('fams:doc-lists-changed', onDocsChanged)
   // 流程配置的读权限含 wm:todo；只读账号不需要也不应发这个请求
   if (userStore.can('wm:todo')) approvalStore.load()
+  refreshTimer = setInterval(() => {
+    if (document.hidden || dialogVisible.value || approvalVisible.value || col.loading.value) return
+    col.load()
+  }, REFRESH_INTERVAL_MS)
 })
-onUnmounted(() => window.removeEventListener('fams:doc-lists-changed', onDocsChanged))
+onUnmounted(() => {
+  window.removeEventListener('fams:doc-lists-changed', onDocsChanged)
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null }
+})
 </script>
 
 <style scoped>
