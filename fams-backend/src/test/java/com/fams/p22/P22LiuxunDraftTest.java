@@ -1,6 +1,5 @@
 package com.fams.p22;
 
-import com.fams.common.ApiException;
 import com.fams.contract.EnumCatalog;
 import com.fams.engine.GenericService;
 import com.fams.module.liuxun.LiuxunApprovalSigner;
@@ -15,7 +14,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -80,15 +78,18 @@ class P22LiuxunDraftTest {
     }
 
     @Test
-    void dispatchUsesMockFormInMockModeButRequiresFormJsonInRealMode() {
+    void dispatchRendersRealFormJsonFieldsAndUsesTargetDept() {
         GenericService genericService = mock(GenericService.class);
         EnumCatalog enumCatalog = mock(EnumCatalog.class);
         LiuxunDraftClient draftClient = mock(LiuxunDraftClient.class);
         LiuxunProperties properties = new LiuxunProperties();
         properties.setMock(true);
+        Map<String, Object> receiver = user();
+        receiver.put("name", "领用人");
         when(genericService.get("org-users", "U1")).thenReturn(user());
+        when(genericService.get("org-users", "U2")).thenReturn(receiver);
         when(genericService.get("org-companies", "C1")).thenReturn(named("测试公司"));
-        when(genericService.get("org-departments", "D1")).thenReturn(named("测试部门"));
+        when(genericService.get("org-departments", "D1")).thenReturn(named("目标使用部门"));
         when(genericService.get("fixed-assets", "A1")).thenReturn(asset());
         when(draftClient.resolveUserId(any())).thenReturn(9137L);
         when(draftClient.saveDraft(anyLong(), anyLong(), any(), any()))
@@ -109,10 +110,21 @@ class P22LiuxunDraftTest {
         assertThat(service.createDraft("fixed-asset-doc-lists-alloc", "DISPATCH", doc).getDraftId())
                 .isEqualTo("D2");
 
-        properties.setMock(false);
-        ApiException ex = assertThrows(ApiException.class,
-                () -> service.createDraft("fixed-asset-doc-lists-alloc", "DISPATCH", doc));
-        assertThat(ex.getMessage()).contains("formJson");
+        ArgumentCaptor<String> formData = ArgumentCaptor.forClass(String.class);
+        // flowId=260、flowVersionId 不传（null）
+        org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(260L), eq(null), formData.capture());
+        String json = formData.getValue();
+        // 派发表单真实控件：派发明细表，不含入库专属单选/入库清单表
+        assertThat(json).contains("lxBgSQezij").contains("68504277");
+        assertThat(json).doesNotContain("lxvgfvpSDi").doesNotContain("lxrilqCDwx")
+                .doesNotContain("lxeIwKtuLI");
+        // 明细列按 formJson field 写入
+        assertThat(json).contains("lxCsDEyfyn").contains("lxxJxwRthe")
+                .contains("lxDKhqKiIh").contains("lxkPMOWwTp")
+                .contains("lxRJKtiwKH").contains("lxeQwOMjcT");
+        // 使用部门为 business_org 组织数组，领用人手机号取领用人账号
+        assertThat(json).contains("\"id\":\"D1\"").contains("目标使用部门");
+        assertThat(json).contains("13015764128");
     }
 
     private static Map<String, Object> user() {

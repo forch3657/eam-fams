@@ -39,10 +39,10 @@ public class LiuxunDraftSubmissionService {
     private final LiuxunDraftClient draftClient;
     private final ObjectMapper objectMapper;
 
-    /** P3-A 表单映射注册表。后续柳讯给 formJson 后，只需新增/替换映射。 */
+    /** P3-A 表单映射注册表。柳讯给 formJson 后按 docType 登记真实映射。 */
     private final Map<String, FormMapping> mappings = new LinkedHashMap<String, FormMapping>() {{
         put("INBOUND", FormMapping.inbound());
-        put("DISPATCH", FormMapping.mockOnly(999L, 1));
+        put("DISPATCH", FormMapping.dispatch());
     }};
 
     /** 创建草稿，返回草稿 id / 流程预编码 / 页面链接。 */
@@ -103,13 +103,21 @@ public class LiuxunDraftSubmissionService {
 
         if ("INBOUND".equals(payload.getDocType())) {
             payload.getItems().add(inboundItem(docCode, asset, payload.getRemark()));
+        } else if ("DISPATCH".equals(payload.getDocType())) {
+            payload.getItems().add(dispatchItem(docCode, asset, doc));
         } else {
             payload.getItems().add(genericItem(docCode, asset, doc));
         }
         return payload;
     }
 
-    /** 按 V2 formJson 渲染 formData；未知单据在 mock 下使用通用控件。 */
+    /**
+     * 按 formJson 映射渲染 formData。
+     *
+     * <p>控件集合完全由 FormMapping 声明，不再按单据是否 mock 硬编码——入库单独有的
+     * 「是否生成资产卡片/按到货数量拆分」单选由 inboundExtras 标志控制，派发表单没有这两个控件。
+     * 这样新增单据只需登记一份映射，不会出现「草稿建成功但字段落不到控件」的静默失败。</p>
+     */
     public String renderFormData(FormMapping mapping, LiuxunApprovalPayload payload, long liuxunUserId) {
         List<Map<String, Object>> controls = new ArrayList<>();
         controls.add(control(mapping.titleField, "text_single_line", mapping.titleControlId,
@@ -123,19 +131,18 @@ public class LiuxunDraftSubmissionService {
         controls.add(control(mapping.dateField, "date_single", mapping.dateControlId,
                 "申请日期", payload.getApplyDate()));
 
-        if (!mapping.isMockOnly()) {
+        if (mapping.inboundExtras) {
             controls.add(control("lxvgfvpSDi", "option_radio", "55317691",
                     "是否生成资产卡片", option("1", "是")));
             controls.add(control("lxrilqCDwx", "option_radio", "99631618",
                     "资产卡片是否按到货数量拆分", option("2", "否")));
-            controls.add(control("lxQFeaUjOT", "text_multi_line", "52203017",
-                    "说明", payload.getRemark()));
-            controls.add(control("lxeIwKtuLI", "advanced_table", "11744746",
-                    "入库资产清单", payload.getItems()));
-        } else {
-            controls.add(control(mapping.detailField, "advanced_table", mapping.detailControlId,
-                    "业务明细", payload.getItems()));
         }
+        if (!mapping.remarkField.isEmpty()) {
+            controls.add(control(mapping.remarkField, "text_multi_line", mapping.remarkControlId,
+                    "说明", payload.getRemark()));
+        }
+        controls.add(control(mapping.detailField, "advanced_table", mapping.detailControlId,
+                mapping.detailTitle, payload.getItems()));
 
         try {
             return objectMapper.writeValueAsString(controls);
@@ -159,6 +166,31 @@ public class LiuxunDraftSubmissionService {
         row.put("lxQZQyYmEM", "");
         row.put("lxbgyXoILh", "");
         row.put("lxDYTdfkPy", remark == null ? "" : remark);
+        return row;
+    }
+
+    /**
+     * 派发单明细行：按柳讯派发表 formJson 列 field 写入（见《派发单配置说明》3.3 节）。
+     * 使用部门是 business_org 控件，value 必须为组织对象数组；领用人手机号从实际领用人账号取。
+     */
+    private Map<String, Object> dispatchItem(String docCode, Map<String, Object> asset, Map<String, Object> doc) {
+        String receiverId = text(doc.get("receiverId"));
+        Map<String, Object> receiver = safeGet(ORG_USERS, receiverId);
+        String receiverPhone = normalizePhone(firstNotBlank(
+                text(receiver.get("phone")), text(receiver.get("username"))));
+        String targetDeptId = firstNotBlank(text(doc.get("deptId")), text(asset.get("deptId")));
+
+        Map<String, Object> dept = new LinkedHashMap<>();
+        dept.put("id", targetDeptId);
+        dept.put("name", nameOf(DEPARTMENTS, targetDeptId));
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("lxCsDEyfyn", docCode);                                   // 申请单编号（关联兜底键）
+        row.put("lxxJxwRthe", text(asset.get("code")));                    // 资产编码
+        row.put("lxDKhqKiIh", text(asset.get("name")));                    // 资产名称
+        row.put("lxkPMOWwTp", receiverPhone);                              // 实际领用人手机号
+        row.put("lxRJKtiwKH", java.util.Collections.singletonList(dept));  // 使用部门（business_org 组织数组）
+        row.put("lxeQwOMjcT", text(doc.get("remark")));                    // 备注
         return row;
     }
 
@@ -268,7 +300,7 @@ public class LiuxunDraftSubmissionService {
         return String.valueOf(value).trim();
     }
 
-    /** 表单映射注册表项。V2 入库单字段固定；派发单真实映射待柳讯 formJson。 */
+    /** 表单映射注册表项：字段取自柳讯 formJson，控件集合由标志位声明。 */
     public static class FormMapping {
         private final long flowId;
         private final Integer flowVersionId;
@@ -285,12 +317,18 @@ public class LiuxunDraftSubmissionService {
         private final String deptControlId;
         private final String dateControlId;
         private final String detailControlId;
+        private final String detailTitle;
+        private final String remarkField;
+        private final String remarkControlId;
+        private final boolean inboundExtras;
 
         private FormMapping(long flowId, Integer flowVersionId, boolean mockOnly,
                             String titleField, String categoryField, String applicantField,
                             String deptField, String dateField, String detailField,
                             String titleControlId, String categoryControlId, String applicantControlId,
-                            String deptControlId, String dateControlId, String detailControlId) {
+                            String deptControlId, String dateControlId, String detailControlId,
+                            String detailTitle, String remarkField, String remarkControlId,
+                            boolean inboundExtras) {
             this.flowId = flowId;
             this.flowVersionId = flowVersionId;
             this.mockOnly = mockOnly;
@@ -306,18 +344,36 @@ public class LiuxunDraftSubmissionService {
             this.deptControlId = deptControlId;
             this.dateControlId = dateControlId;
             this.detailControlId = detailControlId;
+            this.detailTitle = detailTitle;
+            this.remarkField = remarkField == null ? "" : remarkField;
+            this.remarkControlId = remarkControlId == null ? "" : remarkControlId;
+            this.inboundExtras = inboundExtras;
         }
 
+        /** 入库单 V2 映射（flowId=254）：含「生成卡片/按到货拆分」两个专属单选。 */
         static FormMapping inbound() {
             return new FormMapping(254L, 2110, false,
                     "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxeIwKtuLI",
-                    "46499009", "88226806", "56381649", "64692827", "24715025", "11744746");
+                    "46499009", "88226806", "56381649", "64692827", "24715025", "11744746",
+                    "入库资产清单", "lxQFeaUjOT", "52203017", true);
+        }
+
+        /**
+         * 派发单映射（flowId=260，柳讯 2026-12-15 回告的 formJson）。
+         * 表单无「生成卡片/按到货拆分」单选；明细表是派发明细表；申请人/部门/日期位于 layout_group 内提交时平铺。
+         */
+        static FormMapping dispatch() {
+            return new FormMapping(260L, null, false,
+                    "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
+                    "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
+                    "派发明细表", "lxQFeaUjOT", "52203017", false);
         }
 
         static FormMapping mockOnly(long flowId, Integer flowVersionId) {
             return new FormMapping(flowId, flowVersionId, true,
                     "title", "category", "applicant", "dept", "applyDate", "items",
-                    "t1", "t2", "t3", "t4", "t5", "t6");
+                    "t1", "t2", "t3", "t4", "t5", "t6",
+                    "业务明细", "", "", false);
         }
 
         public long getFlowId() { return flowId; }
