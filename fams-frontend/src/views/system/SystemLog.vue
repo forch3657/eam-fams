@@ -2,7 +2,7 @@
   <div class="page-container">
     <div class="page-header" style="display:flex;justify-content:space-between;align-items:center">
       <h2>操作日志</h2>
-      <span style="color:var(--t-sub);font-size:13px">共 {{ logs.length }} 条</span>
+      <span style="color:var(--t-sub);font-size:13px">共 {{ total }} 条</span>
     </div>
     <el-table v-if="!appStore.isPhone" :data="pagedLogs" border stripe size="small" class="fill">
       <el-table-column prop="time" label="时间" width="180" />
@@ -24,22 +24,23 @@
         v-model:current-page="page"
         v-model:page-size="pageSize"
         :page-sizes="[10, 20, 50]"
-        :total="logs.length"
-        layout="total, sizes, prev, pager, next"
+        :total="total"
+        layout="total, sizes, prev, pager, next, jumper"
         background
         small
+        @current-change="load"
+        @size-change="onSizeChange"
       />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { useAuditStore } from '../../store/audit'
+import { ref, computed, onMounted } from 'vue'
+import { dataService, COLLECTION } from '../../services'
 import { useAppStore } from '../../store/app'
 import MobileRecordList from '../../components/mobile/MobileRecordList.vue'
 
-const auditStore = useAuditStore()
 const appStore = useAppStore()
 
 /** 手机卡片列：字段与状态色口径与桌面表格保持一致 */
@@ -56,24 +57,46 @@ const mobileColumns = [
 
 const page = ref(1)
 const pageSize = ref(20)
+const total = ref(0)
+const logs = ref([])
 
-const logs = computed(() => {
-  return auditStore.opLogs.map(r => ({
-    time: r.time,
-    user: r.operator,
-    org: r.operatorOrg,
-    module: r.module,
-    action: r.action,
-    detail: r.detail,
-    result: r.result,
-    ip: r.ip
-  }))
-})
+// 服务端分页 + 按 time 倒序：operation-logs 是 append-only 大表（数是万级），
+// 不能靠不分页 list 的 2000 条上限；最近记录必须出现在第 1 页。
+async function load() {
+  try {
+    const res = await dataService.page(COLLECTION.operationLogs, {
+      page: page.value,
+      pageSize: pageSize.value,
+      sortBy: 'time',
+      sortOrder: 'desc'
+    })
+    logs.value = res?.rows || []
+    total.value = Number(res?.total) || 0
+  } catch (e) {
+    logs.value = []
+    total.value = 0
+    console.warn('[operation-logs] 分页加载失败：', e?.message || e)
+  }
+}
+function onSizeChange() {
+  page.value = 1
+  load()
+}
+onMounted(load)
 
-const pagedLogs = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return logs.value.slice(start, start + pageSize.value)
-})
+/** 后端切面写 SUCCESS/FAILED（老种子数据是中文），统一成中文展示，标签色才正确 */
+const resultText = v => (v === 'SUCCESS' ? '成功' : v === 'FAILED' ? '失败' : v)
+
+const pagedLogs = computed(() => logs.value.map(r => ({
+  time: r.time,
+  user: r.operator,
+  org: r.operatorOrg,
+  module: r.module,
+  action: r.action,
+  detail: r.detail,
+  result: resultText(r.result),
+  ip: r.ip
+})))
 </script>
 
 <style scoped>

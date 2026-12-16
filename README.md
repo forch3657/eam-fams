@@ -513,10 +513,10 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/fixed-assets?pageSize=3" -Head
 
 | 层次 | 位置 | 数量 | 说明 |
 |---|---|---|---|
-| 接口/集成测试 | `fams-backend/src/test/java/com/fams/p0..p12` | 131 用例 | `@SpringBootTest + MockMvc + H2`，覆盖骨架、鉴权、通用引擎、审批、低值库存、折旧、系统管理、口令安全、**盘点闭环**与数据导入 |
-| 前端单元测试 | `fams-frontend/*.test.mjs` | 4 组 | 自研 runner（`npm run test`），验证 auth / 审批 / 低值 / 工作台的 store 与数据层 |
-| E2E 端到端 | `tests/e2e/*.spec.ts` | 18 个 spec | Playwright Test Runner，针对真实生产栈 `https://localhost` 验证关键点击流；盘点专项见 `docs/e2e/test-plan-p1-p5.md` 第 8 节 |
-| 覆盖率度量 | jacoco | 整体行覆盖约 79% | `security` ≥ 70%、`engine` ≥ 78% 才允许构建通过 |
+| 接口/集成测试 | `fams-backend/src/test/java/com/fams/p0..p23`、`engine` 等 | 266 用例 | `@SpringBootTest + MockMvc + H2`，覆盖骨架、鉴权、通用引擎、审批、低值库存、折旧、系统管理、口令安全、**盘点闭环**与数据导入 |
+| 前端单元测试 | `fams-frontend/*.test.mjs` | 5 组 | 自研 runner（`npm run test`），验证 auth / 审批 / 低值 / 工作台 / 组织树的 store 与数据层 |
+| E2E 端到端 | `tests/e2e/*.spec.ts` | 24 个 spec / 209 用例 | Playwright Test Runner，针对真实生产栈 `https://localhost` 验证关键点击流；按项目规约日常不跑、由用户手动点测；盘点专项见 `docs/e2e/test-plan-p1-p5.md` 第 8 节 |
+| 覆盖率度量 | jacoco | 整体行覆盖 76.39% | `bundle` ≥ 75%、`security` ≥ 70%、`engine` ≥ 78% 才允许构建通过（当前 76.39% / 78.06% / 83.18%） |
 
 > 关于快照测试：本系统**不引入** UI/响应快照。Element Plus 表格 + 中文数据 + 时间戳会让快照频繁抖动、维护成本高；
 > 真正需要防的是业务规则回归（口令加密、响应脱敏、权限码、库存/状态流转），这些用行为断言更可靠。
