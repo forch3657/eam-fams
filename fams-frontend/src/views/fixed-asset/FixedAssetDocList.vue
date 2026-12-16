@@ -297,7 +297,7 @@ import DocApprovalDialog from './DocApprovalDialog.vue'
 import {
   DOC_BIZ_TYPE, getFlow, effectiveSteps, approvalsOf, currentStep,
   canSubmit, canApprove, runApproval, isCollabAction,
-  isLiuxunDoc, liuxunApprovalUrl
+  isLiuxunDoc, liuxunApprovalUrl, approvalSubmitMode
 } from '../../services/approval'
 import { ALLOWED_ASSET_STATUS, DOC_WRITE_CODES, OWNER_INITIATED_DOC_KEYS } from '../../constants/assetActions'
 
@@ -451,8 +451,14 @@ function openDialog(row) {
         receiverId: row.receiverId || '', borrowerId: row.borrowerId || '',
         borrowerDeptId: row.borrowerDeptId || '', borrowPurpose: row.borrowPurpose || ''
       }
-    // 派发单的实际领用人按既有口径沿用单据创建人，默认带出其账号所属部门
-    : { companyId: orgStore.companies[0]?.id || '', deptId: defaultDeptId.value })
+    // 派发单：实际领用人默认填当前登录人（为他人领用再自行改选），并用其账号带出使用部门
+    : {
+        companyId: orgStore.companies[0]?.id || '',
+        deptId: defaultDeptId.value,
+        ...(props.docKey === 'alloc' && enabledUsers.value.some(u => u.id === userStore.user?.id)
+          ? { receiverId: userStore.user.id, deptId: defaultDeptId.value }
+          : {})
+      })
   dialogVisible.value = true
 }
 
@@ -563,7 +569,7 @@ async function submit() {
       }
       ElMessage.success('单据已保存')
     } else {
-      await col.add({
+      const created = await col.add({
         name: form.name,
         companyId: form.companyId,
         assetId: form.assetId,
@@ -576,6 +582,14 @@ async function submit() {
         ...extra
       })
       page.value = 1
+      // 柳讯模式：确认即提交——创建草稿后自动走提交，柳讯侧草稿链接由 runApproval 打开；
+      // 内部模式维持原流程：这里只创建，用户到列表再手动点「提交」。
+      const mode = await approvalSubmitMode()
+      if (mode === 'LIUXUN' && ['inbound', 'alloc'].includes(props.docKey)) {
+        dialogVisible.value = false
+        await doApproval(created, 'submit', '提交审批申请')
+        return
+      }
       ElMessage.success('单据已创建')
     }
     dialogVisible.value = false

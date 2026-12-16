@@ -566,7 +566,12 @@ public class LiuxunCallbackSettlementService {
         try {
             Map<String, Object> snap = new LinkedHashMap<>();
             for (String field : SNAPSHOT_FIELDS) {
-                snap.put(field, asset.get(field));
+                // 非 null 值统一存字符串：资产字段可能含 java.time.LocalDateTime（如 inboundDate），
+                // 裸 ObjectMapper 无 JavaTimeModule 会序列化失败导致整个快照丢失；
+                // 回滚比较本就按 sameValue→text() 字符串口径，存字符串不影响精确回滚。
+                // null 必须保留为 null——date 字段写空串会被 H2 当非法日期解析而报错。
+                Object raw = asset.get(field);
+                snap.put(field, raw == null ? null : text(raw));
             }
             Map<String, Object> row = new HashMap<>();
             row.put("module", MODULE);

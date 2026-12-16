@@ -235,6 +235,13 @@ class P23LiuxunCallbackSettlementTest {
         assertThat(text(settled.get("userId"))).isEqualTo(receiver);
         assertThat(text(settled.get("deptId"))).isEqualTo("D2");
 
+        // 快照必须落盘（回归：字段值含 java.time 类型时曾被裸 ObjectMapper 序列化失败而丢失）
+        Map<String, String[]> snapQ = new HashMap<>();
+        snapQ.put("module", new String[]{"柳讯审批"});
+        snapQ.put("action", new String[]{"出站结算快照"});
+        snapQ.put("target", new String[]{flow});
+        assertThat(genericService.listInternal("operation-logs", snapQ)).isNotEmpty();
+
         // 作废：按快照精确回滚到 IDLE + 原使用人/部门
         voidFlow(flow, "DISPATCH", assetCode);
         Map<String, Object> rolled = genericService.get("fixed-assets", assetId);
