@@ -29,6 +29,10 @@
                 搜索
               </el-button>
               <el-button @click="resetItemSearch">重置</el-button>
+              <el-button @click="refreshLedger" :loading="refreshing">
+                <el-icon><Refresh /></el-icon>
+                刷新
+              </el-button>
               <el-button v-if="can('lv:edit')" type="primary" @click="openItemDialog()">
                 <el-icon><Plus /></el-icon>
                 新增物品
@@ -518,9 +522,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onActivated, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search, Download } from '@element-plus/icons-vue'
+import { Plus, Search, Download, Refresh } from '@element-plus/icons-vue'
 import { useRoute } from 'vue-router'
 import { useLowValueAssetStore } from '../../store/lowValueAsset'
 import { useOrgStore } from '../../store/org'
@@ -558,6 +562,36 @@ onMounted(() => {
   if (can('lv:view')) store.loadAll().catch(() => {})
   // 守卫只加载基础三张表；用户表按权限补，无权角色不请求（否则首屏 403）
   if (can('org:user') || can('wm:todo')) orgStore.loadAll({ withUsers: true }).catch(() => {})
+})
+// 从工作台等页面切回本页时刷新主数据：审批/回调可能在别处改了库存或单据状态。
+onActivated(() => {
+  if (can('lv:view')) store.loadAll().catch(() => {})
+})
+// 刷新主数据：外部审批（柳讯）异步回调改库，停留在本页时库存/状态不会自己变。
+// 手动刷新按钮 + 30 秒轮询，弹窗打开/页面后台/加载中跳过。
+const refreshing = ref(false)
+async function refreshLedger() {
+  if (refreshing.value || !can('lv:view')) return
+  refreshing.value = true
+  try {
+    await store.loadAll()
+  } finally {
+    refreshing.value = false
+  }
+}
+const ledgerDialogOpen = computed(() =>
+  itemDialog.visible || inboundDialog.visible || requisitionDialog.visible
+  || returnDialog.visible || approvalVisible.value)
+let ledgerRefreshTimer = null
+const LEDGER_REFRESH_MS = 30000
+onMounted(() => {
+  ledgerRefreshTimer = setInterval(() => {
+    if (document.hidden || refreshing.value || ledgerDialogOpen.value) return
+    refreshLedger()
+  }, LEDGER_REFRESH_MS)
+})
+onUnmounted(() => {
+  if (ledgerRefreshTimer) { clearInterval(ledgerRefreshTimer); ledgerRefreshTimer = null }
 })
 // 同页面内通过 query 切换页签时也要响应
 watch(() => route.query, applyDeepLink)

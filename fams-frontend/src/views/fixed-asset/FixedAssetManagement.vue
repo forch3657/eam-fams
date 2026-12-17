@@ -41,6 +41,10 @@
                 查询
               </el-button>
               <el-button @click="resetAssetSearch">重置</el-button>
+              <el-button @click="refreshLedger" :loading="refreshing">
+                <el-icon><Refresh /></el-icon>
+                刷新
+              </el-button>
               <el-button v-if="can('fa:add')" type="primary" @click="openAssetDialog()">
                 <el-icon><Plus /></el-icon>
                 新增
@@ -66,6 +70,7 @@
             <template #actions>
               <el-button type="primary" :icon="Search" @click="assetPage = 1">查询</el-button>
               <el-button @click="resetAssetSearch">重置</el-button>
+              <el-button :icon="Refresh" :loading="refreshing" @click="refreshLedger">刷新</el-button>
             </template>
           </MobileFilterPanel>
 
@@ -1217,9 +1222,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, nextTick, onMounted, onActivated } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onActivated, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search, ArrowLeft, ArrowDown, Picture } from '@element-plus/icons-vue'
+import { Plus, Search, ArrowLeft, ArrowDown, Picture, Refresh } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import FixedAssetDocList from './FixedAssetDocList.vue'
@@ -1457,6 +1462,39 @@ watch(activeTab, tab => {
 // 否则台账「审批操作」列会停留在进入页面时的旧数据。
 onActivated(() => {
   if (can('fa:view')) assetApproval.load(true).catch(() => {})
+})
+
+// 刷新主数据：外部审批（柳讯）是异步回调改库，停留在台账页时资产状态不会自己变。
+// 手动刷新按钮 + 30 秒轮询，覆盖资产主数据与在途单据快照。
+const refreshing = ref(false)
+async function refreshLedger() {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await Promise.all([
+      can('fa:view') ? fixedAssetStore.loadAll() : Promise.resolve(),
+      (can('wm:todo') || can('sys:workflow')) ? assetApproval.load(true) : Promise.resolve()
+    ])
+  } finally {
+    refreshing.value = false
+  }
+}
+// 任意弹窗/抽屉打开时跳过轮询，避免打断输入或叠加请求。
+const ledgerDialogOpen = computed(() => [
+  planDialogVisible, profitDialogVisible, checkListVisible, batchDialogVisible,
+  counterVisible, wizardVisible, docDialogVisible, approvalVisible,
+  assetDocApprovalVisible, assetDialogVisible, assetDrawerVisible, recordApprovalVisible
+].some(v => v.value))
+let ledgerRefreshTimer = null
+const LEDGER_REFRESH_MS = 30000
+onMounted(() => {
+  ledgerRefreshTimer = setInterval(() => {
+    if (document.hidden || refreshing.value || ledgerDialogOpen.value) return
+    refreshLedger()
+  }, LEDGER_REFRESH_MS)
+})
+onUnmounted(() => {
+  if (ledgerRefreshTimer) { clearInterval(ledgerRefreshTimer); ledgerRefreshTimer = null }
 })
 // 同页面内通过 query 切换页签时也要响应（工作台"去处理"跳转）
 watch(() => route.query, applyDeepLink)
