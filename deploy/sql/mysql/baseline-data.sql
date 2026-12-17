@@ -283,5 +283,7 @@ INSERT INTO `system_params` (`id`, `name`, `key`, `value`, `type`, `remark`, `cr
 ('SP24', '退库单柳讯流程ID', 'sys.liuxun.flow.RETURN', '261', 'SYSTEM', '退库单草稿 flowId（RETURN）；留空/非法回退默认 261', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
 ('SP25', '退库单柳讯流程版本', 'sys.liuxun.version.RETURN', '', 'SYSTEM', '退库单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
 ('SP26', '维修单柳讯流程ID', 'sys.liuxun.flow.REPAIR', '262', 'SYSTEM', '维修单草稿 flowId（REPAIR）；留空/非法回退默认 262', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
-('SP27', '维修单柳讯流程版本', 'sys.liuxun.version.REPAIR', '', 'SYSTEM', '维修单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1);
+('SP27', '维修单柳讯流程版本', 'sys.liuxun.version.REPAIR', '', 'SYSTEM', '维修单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP28', '低值退库柳讯流程ID', 'sys.liuxun.flow.LV_RETURN', '263', 'SYSTEM', '低值退库草稿 flowId（LV_RETURN）；留空/非法回退默认 263', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP29', '低值退库柳讯流程版本', 'sys.liuxun.version.LV_RETURN', '', 'SYSTEM', '低值退库 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1);
 

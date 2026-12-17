@@ -96,7 +96,13 @@ signature = Base64URLSafe_NoPadding(HMAC-SHA1(secret, timestamp + "assetsv" + "/
 **先看我方有没有传。** 明细列 `dataFieldName=receiverId` 的值来自建单时的 `doc.receiverId`；前端 `extraFields()` / 默认填充若没带该字段，柳讯收到的就是空串、如实回显（`items[].receiverId=""`）。退库/维修当前未传 `receiverId`，故该列为空；派发因有"默认填当前用户"优化所以有值。注意：**结算不依赖该字段**（派发落使用人取本地单据 `doc.receiverId`，退库清空使用人，维修只改状态），空值不影响落账，只影响表单展示与审计追溯。
 
 ### Q16：柳讯换了新的 flowId / flowVersionId，还要改代码重建吗？
-**不用，admin 在系统参数页改即可、即时生效。** 创建草稿时实时读 `system-params`，按 `sys.liuxun.flow.{DOCTYPE}` / `sys.liuxun.version.{DOCTYPE}` 覆盖默认值（doctype 如 INBOUND/DISPATCH/RETURN/REPAIR）。留空/非法回退默认（254/260/261/262）；version 留空=不传、填数字=指定。注意：**只有 flowId/version 可配**——formJson 的字段/控件映射仍硬编码在 `FormMapping`，新增单据类型仍要走 SOP 登记映射+白名单+单测。
+**不用，admin 在系统参数页改即可、即时生效。** 创建草稿时实时读 `system-params`，按 `sys.liuxun.flow.{DOCTYPE}` / `sys.liuxun.version.{DOCTYPE}` 覆盖默认值（doctype 如 INBOUND/DISPATCH/RETURN/REPAIR/LV_RETURN）。留空/非法回退默认（254/260/261/262/263）；version 留空=不传、填数字=指定。注意：**只有 flowId/version 可配**——formJson 的字段/控件映射仍硬编码在 `FormMapping`，新增单据类型仍要走 SOP 登记映射+白名单+单测。
+
+### Q17：低值退库联调，为什么草稿物品编码取不到、或提交被"超出可退范围"拦下？
+**低值退库和固定资产单据是两套体系，别套用固资口径。**
+- **物品来源**：低值退库 doc 没有 `assetId`，物品来自 `low-value-items`（doc 字段 `itemId`），起草时按 `itemId` 查 `low-value-items.code` 填 formJson 的"低值物品编码"列；物品名称/数量取 doc 快照（`itemName`/`quantity`）。formJson 明细 7 列（比派发多"资产数量" `lxdYcxEOCg`）。
+- **库存结算**：审批中不动库存，办结回调靠 `updateQuietly` 在 status→DONE 时自动 `stock += quantity`，作废反向扣回。
+- **可退量校验**：退库数量不得超过"已领未退"（`ReturnLimitHook`：DONE 领用−DONE 退库−审批中退库）。**测试/联调前必须先有一张已办结（DONE）的领用单产生可退量**，否则直接报"退库数量超出可退范围，当前可退 0"——这是数据前置，不是 bug。
 
 ---
 

@@ -263,6 +263,55 @@ class P22LiuxunDraftTest {
         org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(999L), eq(7), any());
     }
 
+    @Test
+    void lowValueReturnRendersFormJsonFieldsWithFlow263() {
+        GenericService genericService = mock(GenericService.class);
+        EnumCatalog enumCatalog = mock(EnumCatalog.class);
+        LiuxunDraftClient draftClient = mock(LiuxunDraftClient.class);
+        LiuxunProperties properties = new LiuxunProperties();
+        properties.setMock(true);
+        when(genericService.get("org-users", "U1")).thenReturn(user());
+        when(genericService.get("org-companies", "C1")).thenReturn(named("测试公司"));
+        when(genericService.get("org-departments", "D1")).thenReturn(named("目标使用部门"));
+        Map<String, Object> item = new HashMap<>();
+        item.put("code", "WZ-P3-A-001");
+        item.put("name", "低值物品");
+        when(genericService.get("low-value-items", "I1")).thenReturn(item);
+        when(draftClient.resolveUserId(any())).thenReturn(9137L);
+        when(draftClient.saveDraft(anyLong(), anyLong(), any(), any()))
+                .thenReturn(new LiuxunDraftClient.DraftResult("D6", "F6", "mock://draft/D6"));
+
+        LiuxunDraftSubmissionService service = new LiuxunDraftSubmissionService(
+                genericService, enumCatalog, properties, draftClient, new ObjectMapper());
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("docNo", "LT-P3-A-001");
+        doc.put("name", "P3-A 低值退库单");
+        doc.put("companyId", "C1");
+        doc.put("creatorId", "U1");
+        doc.put("itemId", "I1");
+        doc.put("itemName", "低值物品");
+        doc.put("quantity", 3);
+        doc.put("deptId", "D1");
+        doc.put("status", "DRAFT");
+
+        assertThat(service.createDraft("low-value-return", "LV_RETURN", doc).getDraftId())
+                .isEqualTo("D6");
+
+        ArgumentCaptor<String> formData = ArgumentCaptor.forClass(String.class);
+        // 低值退库 flowId=263、flowVersionId 不传（null）
+        org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(263L), eq(null), formData.capture());
+        String json = formData.getValue();
+        // 类别 LV_RETURN、明细 7 列含资产数量字段
+        assertThat(json).contains("\"value\":\"LV_RETURN\"");
+        assertThat(json).contains("lxBgSQezij").contains("68504277");
+        assertThat(json).contains("lxCsDEyfyn").contains("lxxJxwRthe")
+                .contains("lxDKhqKiIh").contains("lxdYcxEOCg")
+                .contains("lxkPMOWwTp").contains("lxRJKtiwKH").contains("lxeQwOMjcT");
+        // 物品编码来自 low-value-items、数量落位、使用部门为组织数组
+        assertThat(json).contains("WZ-P3-A-001");
+        assertThat(json).contains("\"id\":\"D1\"").contains("目标使用部门");
+    }
+
     private static Map<String, Object> user() {
         Map<String, Object> user = new HashMap<>();
         user.put("username", "13015764128");

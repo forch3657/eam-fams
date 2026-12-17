@@ -71,6 +71,9 @@ public class ApprovalService {
     /** 维修单 / 变更单集合：盘点异常按登记的处理去向生成待审单据 */
     private static final String REPAIR_DOCS = "fixed-asset-doc-lists-repair";
 
+    /** 低值退库单集合（柳讯审批 flowId=263，2026-12-17 接入） */
+    private static final String LOW_VALUE_RETURN_DOCS = "low-value-return";
+
     private static final String CHANGE_DOCS = "fixed-asset-doc-lists-change";
 
     /** P2：首批支持柳讯审批的单据集合（契约外部字段已落库） */
@@ -440,8 +443,9 @@ public class ApprovalService {
     /** P2：只有已落外部审批字段的集合才能走柳讯渠道，避免未知列被通用引擎静默丢弃。 */
     private static boolean supportsLiuxun(String collection) {
         return INBOUND_DOCS.equals(collection) || ALLOC_DOCS.equals(collection)
-                || BACK_DOCS.equals(collection)   // 退库单 2026-12-17 接入（flowId=261）
-                || REPAIR_DOCS.equals(collection); // 维修单 2026-12-17 接入（flowId=262）
+                || BACK_DOCS.equals(collection)           // 退库单 2026-12-17 接入（flowId=261）
+                || REPAIR_DOCS.equals(collection)         // 维修单 2026-12-17 接入（flowId=262）
+                || LOW_VALUE_RETURN_DOCS.equals(collection); // 低值退库 2026-12-17 接入（flowId=263）
     }
 
     private static String messageOf(String action, String status, String stepName) {

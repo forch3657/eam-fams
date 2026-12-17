@@ -31,6 +31,7 @@ public class LiuxunDraftSubmissionService {
 
     private static final String ORG_USERS = "org-users";
     private static final String ASSETS = "fixed-assets";
+    private static final String LOW_VALUE_ITEMS = "low-value-items";
     private static final String COMPANIES = "org-companies";
     private static final String DEPARTMENTS = "org-departments";
 
@@ -46,6 +47,7 @@ public class LiuxunDraftSubmissionService {
         put("DISPATCH", FormMapping.dispatch());
         put("RETURN", FormMapping.returnDoc());
         put("REPAIR", FormMapping.repairDoc());
+        put("LV_RETURN", FormMapping.lowValueReturn());
     }};
 
     /**
@@ -166,6 +168,9 @@ public class LiuxunDraftSubmissionService {
         } else if ("REPAIR".equals(payload.getDocType())) {
             // 维修 formJson（flowId=262）明细仅 4 列：单号/资产编码/资产名称/备注
             payload.getItems().add(repairItem(docCode, asset, doc));
+        } else if ("LV_RETURN".equals(payload.getDocType())) {
+            // 低值退库 formJson（flowId=263）：物品来自 low-value-items + doc 快照，7 列含数量
+            payload.getItems().add(lowValueReturnItem(docCode, doc));
         } else {
             payload.getItems().add(genericItem(docCode, asset, doc));
         }
@@ -266,6 +271,36 @@ public class LiuxunDraftSubmissionService {
         row.put("lxDKhqKiIh", text(asset.get("name")));         // 资产名称
         row.put("lxeQwOMjcT", text(doc.get("remark")));         // 备注
         return row;
+    }
+
+    /**
+     * 低值退库明细行：按 formJson（flowId=263）的 7 列 field 写入。
+     * 物品来自 low-value-items（按 itemId 取编码），名称/数量取单据快照；无 receiverId 时手机号留空。
+     */
+    private Map<String, Object> lowValueReturnItem(String docCode, Map<String, Object> doc) {
+        Map<String, Object> item = safeGet(LOW_VALUE_ITEMS, text(doc.get("itemId")));
+        String targetDeptId = firstNotBlank(text(doc.get("deptId")), text(item.get("deptId")));
+        Map<String, Object> dept = new LinkedHashMap<>();
+        dept.put("id", targetDeptId);
+        dept.put("name", nameOf(DEPARTMENTS, targetDeptId));
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("lxCsDEyfyn", docCode);                                          // 低值退库单编号
+        row.put("lxxJxwRthe", text(item.get("code")));                            // 低值物品编码
+        row.put("lxDKhqKiIh", firstNotBlank(text(doc.get("itemName")), text(item.get("name")))); // 物品名称
+        row.put("lxdYcxEOCg", numberText(doc.get("quantity")));                    // 资产数量
+        row.put("lxkPMOWwTp", receiverPhone(doc));                                // 实际领用人手机号（可能为空）
+        row.put("lxRJKtiwKH", java.util.Collections.singletonList(dept));         // 使用部门（组织数组）
+        row.put("lxeQwOMjcT", text(doc.get("remark")));                            // 备注
+        return row;
+    }
+
+    /** 从 doc.receiverId 取领用人账号手机号（低值退库单据未必带，取不到返回空串）。 */
+    private String receiverPhone(Map<String, Object> doc) {
+        String receiverId = text(doc.get("receiverId"));
+        if (receiverId.isEmpty()) return "";
+        Map<String, Object> receiver = safeGet(ORG_USERS, receiverId);
+        return normalizePhone(firstNotBlank(text(receiver.get("phone")), text(receiver.get("username"))));
     }
 
     private Map<String, Object> genericItem(String docCode, Map<String, Object> asset, Map<String, Object> doc) {
@@ -472,6 +507,17 @@ public class LiuxunDraftSubmissionService {
                     "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
                     "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
                     "维修明细表", "lxQFeaUjOT", "52203017", false);
+        }
+
+        /**
+         * 低值退库单映射（flowId=263，柳讯 2026-12-17 回告的 formJson）。
+         * 顶层字段与派发一致；明细表 7 列（含资产数量），由 lowValueReturnItem() 渲染。
+         */
+        static FormMapping lowValueReturn() {
+            return new FormMapping(263L, null, false,
+                    "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
+                    "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
+                    "低值退库明细表", "lxQFeaUjOT", "52203017", false);
         }
 
         static FormMapping mockOnly(long flowId, Integer flowVersionId) {

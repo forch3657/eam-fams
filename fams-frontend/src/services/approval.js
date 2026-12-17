@@ -602,7 +602,7 @@ export async function runApproval(p) {
       return { ok: true, status: 'DONE', message: '无需审批，单据已直接完结' }
     }
     if (mode === 'LIUXUN') {
-      if (!['inbound', 'alloc', 'back', 'repair'].includes(docKey)) {
+      if (!['inbound', 'alloc', 'back', 'repair', 'return'].includes(docKey)) {
         return { ok: false, message: '该单据类型尚未接入柳讯审批，请暂用内部审批' }
       }
       const draftId = `MOCK-DRAFT-${Date.now()}`

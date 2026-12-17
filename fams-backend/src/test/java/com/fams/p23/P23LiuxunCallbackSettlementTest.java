@@ -324,6 +324,33 @@ class P23LiuxunCallbackSettlementTest {
         assertThat(text(genericService.get("low-value-requisition", docId).get("status"))).isEqualTo("REVOKED");
     }
 
+    @Test
+    @DisplayName("P5 低值退库：办结回补库存，作废反向扣回（updateQuietly 触发联动）")
+    void lowValueReturnSettlesAndRollsBackStock() throws Exception {
+        String itemCode = "WLP23R-" + System.nanoTime();
+        String itemId = createLowValueItem(itemCode, 10);
+        // 先造一张已办结领用单（qty=3）产生可退量，领用办结扣库存 10→7
+        String reqFlow = "ZC-P23-LVRQ-" + System.nanoTime();
+        createLowValueReq("LQP23R-" + System.nanoTime(), itemId, reqFlow, 3);
+        push(body(reqFlow, "REQUISITION", "", ""));
+        assertThat(((Number) genericService.get("low-value-items", itemId).get("stock")).intValue()).isEqualTo(7);
+
+        // 退库单 qty=3（可退量=3，校验通过）
+        String flow = "ZC-P23-LVR-" + System.nanoTime();
+        String docCode = "LRP23-" + System.nanoTime();
+        String docId = createLowValueReturn(docCode, itemId, flow, 3);
+
+        // 办结：退库回补库存 7→10
+        push(body(flow, "LV_RETURN", "", ""));
+        assertThat(((Number) genericService.get("low-value-items", itemId).get("stock")).intValue()).isEqualTo(10);
+        assertThat(text(genericService.get("low-value-return", docId).get("status"))).isEqualTo("DONE");
+
+        // 作废：DONE→REVOKED 反向扣回 10→7
+        voidFlow(flow, "LV_RETURN", "");
+        assertThat(((Number) genericService.get("low-value-items", itemId).get("stock")).intValue()).isEqualTo(7);
+        assertThat(text(genericService.get("low-value-return", docId).get("status"))).isEqualTo("REVOKED");
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private String createAsset(String code) {
@@ -408,6 +435,21 @@ class P23LiuxunCallbackSettlementTest {
         doc.put("externalStatus", "DRAFT_CREATED");
         doc.put("holdReason", "DRAFT_READY");
         return text(genericService.create("low-value-requisition", doc).get("id"));
+    }
+
+    private String createLowValueReturn(String docCode, String itemId, String instanceCode, int qty) {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("docNo", docCode);
+        doc.put("companyId", "C1");
+        doc.put("itemId", itemId);
+        doc.put("category", "OFFICE");
+        doc.put("quantity", qty);
+        doc.put("status", "PROCESSING");
+        doc.put("approvalSource", "LIUXUN");
+        doc.put("externalFlowNo", instanceCode);
+        doc.put("externalStatus", "DRAFT_CREATED");
+        doc.put("holdReason", "DRAFT_READY");
+        return text(genericService.create("low-value-return", doc).get("id"));
     }
 
     /** 推作废事件（FLOW_VOIDED）触发业务回滚 */
