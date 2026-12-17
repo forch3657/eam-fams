@@ -49,10 +49,23 @@ export function isLiuxunDoc(doc) {
   return String(doc?.approvalSource || '').toUpperCase() === 'LIUXUN'
 }
 
-/** 柳讯审批单链接：仅 http/https 可打开，mock:// 与空值不返回（草稿阶段 externalApprovalUrl 为空是正常的）。 */
+/**
+ * 柳讯审批单链接：仅 http/https 可打开，mock:// 与空值不返回（草稿阶段 externalApprovalUrl 为空是正常的）。
+ *
+ * 柳讯回调推来的 redirect 是裸的 flowdetailfull 地址、不带 authCode，柳讯前端打开时报
+ * “缺少授权配置 authCode”；而草稿链接（draft/save 返回的 pageUrl）带 authCode 能正常打开。
+ * 打开审批单时从同一单据的草稿链接提取 authCode 补上——复用柳讯自己生成的值，
+ * 对所有历史单据（externalDraftUrl 一直在）生效，无需柳讯重推回调，也不改后端结算。
+ */
 export function liuxunApprovalUrl(doc) {
-  const url = String(doc?.externalApprovalUrl || '').trim()
-  return /^https?:\/\//i.test(url) ? url : ''
+  let url = String(doc?.externalApprovalUrl || '').trim()
+  if (!/^https?:\/\//i.test(url)) return ''
+  if (!/[?&]authCode=/i.test(url)) {
+    const draftUrl = String(doc?.externalDraftUrl || '')
+    const matched = draftUrl.match(/[?&](authCode=[^&#]+)/i)
+    if (matched) url += (url.includes('?') ? '&' : '?') + matched[1]
+  }
+  return url
 }
 
 /**

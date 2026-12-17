@@ -372,6 +372,23 @@ ok(!res.ok, '六动作：作废后不应能再提交')
   eq(liuxunApprovalUrl({ externalApprovalUrl: 'mock://liuxun/draft/1' }), '',
     'P6：mock:// 草稿链接不应打开')
   eq(liuxunApprovalUrl({}), '', 'P6：草稿阶段无审批单链接应返回空')
+  // 柳讯回调 redirect 为裸地址（无 authCode）：从草稿链接补全，避免前端报“缺少授权配置 authCode”
+  const draft = 'http://172.21.21.118:8080/FlowWeb/#/user-center/createflow?flowId=260&source=hr&authCode=LIUXUN_KEY&draftId=499'
+  eq(liuxunApprovalUrl({
+    externalApprovalUrl: 'http://172.21.21.118:8080/FlowWeb/#/user-center/flowdetailfull?flowVersionId=2154&flowInstanceId=2121&nodeInstanceId=9613',
+    externalDraftUrl: draft
+  }), 'http://172.21.21.118:8080/FlowWeb/#/user-center/flowdetailfull?flowVersionId=2154&flowInstanceId=2121&nodeInstanceId=9613&authCode=LIUXUN_KEY',
+    'P6：裸审批链接应从草稿链接补全 authCode')
+  eq(liuxunApprovalUrl({
+    externalApprovalUrl: 'https://liuxun.example/sheet?id=1&authCode=ALREADY',
+    externalDraftUrl: draft
+  }), 'https://liuxun.example/sheet?id=1&authCode=ALREADY',
+    'P6：审批链接已有 authCode 不应覆盖')
+  eq(liuxunApprovalUrl({
+    externalApprovalUrl: 'https://liuxun.example/sheet?id=1',
+    externalDraftUrl: 'https://liuxun.example/draft?flowId=260'
+  }), 'https://liuxun.example/sheet?id=1',
+    'P6：草稿链接无 authCode 时保持原样')
 }
 
 // ---------------------------------------------------------------- 输出
