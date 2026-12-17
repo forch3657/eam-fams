@@ -42,4 +42,10 @@ https://try.fyj.net.cn:28998/test_v2_normal_nologo/
 8.柳讯移动端完善扫码盘点与查询的功能
 9.对接流程引擎 接口找术欢 (提供流程给杜娟配置) 没必要 但是比如盘点单如果要归档，得更新
 
+柳讯单子配置：
+http://172.21.21.118:8080/FlowWeb/#/flow/design?id=261&versionId=2158
+管理员账号密码 admin admin@123
+复制单子配置，修改单子类型，包括中文和英文字段定义，取出flowid，要到formJson
+备注：固资系统的flowid要可配置，写死的话不利于后续环境迁移
+
 

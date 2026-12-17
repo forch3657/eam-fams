@@ -585,7 +585,7 @@ async function submit() {
       // 柳讯模式：确认即提交——创建草稿后自动走提交，柳讯侧草稿链接由 runApproval 打开；
       // 内部模式维持原流程：这里只创建，用户到列表再手动点「提交」。
       const mode = await approvalSubmitMode()
-      if (mode === 'LIUXUN' && ['inbound', 'alloc'].includes(props.docKey)) {
+      if (mode === 'LIUXUN' && ['inbound', 'alloc', 'back'].includes(props.docKey)) {
         dialogVisible.value = false
         await doApproval(created, 'submit', '提交审批申请')
         return

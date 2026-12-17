@@ -43,6 +43,7 @@ public class LiuxunDraftSubmissionService {
     private final Map<String, FormMapping> mappings = new LinkedHashMap<String, FormMapping>() {{
         put("INBOUND", FormMapping.inbound());
         put("DISPATCH", FormMapping.dispatch());
+        put("RETURN", FormMapping.returnDoc());
     }};
 
     /** 创建草稿，返回草稿 id / 流程预编码 / 页面链接。 */
@@ -104,6 +105,9 @@ public class LiuxunDraftSubmissionService {
         if ("INBOUND".equals(payload.getDocType())) {
             payload.getItems().add(inboundItem(docCode, asset, payload.getRemark()));
         } else if ("DISPATCH".equals(payload.getDocType())) {
+            payload.getItems().add(dispatchItem(docCode, asset, doc));
+        } else if ("RETURN".equals(payload.getDocType())) {
+            // 退库 formJson（flowId=261）明细列与派发一致，仅首列标题为“退货单编号”
             payload.getItems().add(dispatchItem(docCode, asset, doc));
         } else {
             payload.getItems().add(genericItem(docCode, asset, doc));
@@ -367,6 +371,18 @@ public class LiuxunDraftSubmissionService {
                     "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
                     "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
                     "派发明细表", "lxQFeaUjOT", "52203017", false);
+        }
+
+        /**
+         * 退库单映射（flowId=261，柳讯 2026-12-17 回告的 formJson）。
+         * 柳讯复用派发表模板，field/controlId 与 dispatch() 逐字一致；
+         * 仅类别 options 为 RETURN、明细表首列标题为“退货单编号”（均非 field，不影响匹配）。
+         */
+        static FormMapping returnDoc() {
+            return new FormMapping(261L, null, false,
+                    "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
+                    "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
+                    "退库明细表", "lxQFeaUjOT", "52203017", false);
         }
 
         static FormMapping mockOnly(long flowId, Integer flowVersionId) {

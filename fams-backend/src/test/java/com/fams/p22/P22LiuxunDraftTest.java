@@ -127,6 +127,56 @@ class P22LiuxunDraftTest {
         assertThat(json).contains("13015764128");
     }
 
+    @Test
+    void returnRendersFormJsonFieldsWithFlow261() {
+        GenericService genericService = mock(GenericService.class);
+        EnumCatalog enumCatalog = mock(EnumCatalog.class);
+        LiuxunDraftClient draftClient = mock(LiuxunDraftClient.class);
+        LiuxunProperties properties = new LiuxunProperties();
+        properties.setMock(true);
+        Map<String, Object> receiver = user();
+        receiver.put("name", "退库经办人");
+        when(genericService.get("org-users", "U1")).thenReturn(user());
+        when(genericService.get("org-users", "U2")).thenReturn(receiver);
+        when(genericService.get("org-companies", "C1")).thenReturn(named("测试公司"));
+        when(genericService.get("org-departments", "D1")).thenReturn(named("目标使用部门"));
+        when(genericService.get("fixed-assets", "A1")).thenReturn(asset());
+        when(draftClient.resolveUserId(any())).thenReturn(9137L);
+        when(draftClient.saveDraft(anyLong(), anyLong(), any(), any()))
+                .thenReturn(new LiuxunDraftClient.DraftResult("D3", "F3", "mock://draft/D3"));
+
+        LiuxunDraftSubmissionService service = new LiuxunDraftSubmissionService(
+                genericService, enumCatalog, properties, draftClient, new ObjectMapper());
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("code", "FP-P3-A-RET-001");
+        doc.put("name", "P3-A 退库单");
+        doc.put("companyId", "C1");
+        doc.put("assetId", "A1");
+        doc.put("creatorId", "U1");
+        doc.put("receiverId", "U2");
+        doc.put("deptId", "D1");
+        doc.put("status", "DRAFT");
+
+        assertThat(service.createDraft("fixed-asset-doc-lists-back", "RETURN", doc).getDraftId())
+                .isEqualTo("D3");
+
+        ArgumentCaptor<String> formData = ArgumentCaptor.forClass(String.class);
+        // 退库 flowId=261、flowVersionId 不传（null）
+        org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(261L), eq(null), formData.capture());
+        String json = formData.getValue();
+        // 退库复用派发表控件：明细表与列 field 全部落位，无入库专属单选
+        assertThat(json).contains("lxBgSQezij").contains("68504277");
+        assertThat(json).doesNotContain("lxvgfvpSDi").doesNotContain("lxrilqCDwx")
+                .doesNotContain("lxeIwKtuLI");
+        assertThat(json).contains("lxCsDEyfyn").contains("lxxJxwRthe")
+                .contains("lxDKhqKiIh").contains("lxkPMOWwTp")
+                .contains("lxRJKtiwKH").contains("lxeQwOMjcT");
+        // 类别为 RETURN、使用部门为组织数组、经办人手机号来自账号
+        assertThat(json).contains("\"value\":\"RETURN\"");
+        assertThat(json).contains("\"id\":\"D1\"").contains("目标使用部门");
+        assertThat(json).contains("13015764128");
+    }
+
     private static Map<String, Object> user() {
         Map<String, Object> user = new HashMap<>();
         user.put("username", "13015764128");
