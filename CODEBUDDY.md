@@ -82,4 +82,5 @@ EAM-FAMS/
 - 设计系统与响应式：`docs/design-system.md`、`docs/responsive-adaptation.md`
 - 生产审计报告：`docs/production-audit-report.md`
 - 柳讯开放能力平台对接：`docs/柳讯开放能力平台对接工作文档.md`
+- 柳讯审批联调 FAQ（常见误区与排查）：`docs/柳讯审批联调FAQ-常见误区与排查.md`
 - 开发规约与踩坑清单：`skills/contract-driven-enterprise-app/SKILL.md` 及 `references/gotchas.md`

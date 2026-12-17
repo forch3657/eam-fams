@@ -359,6 +359,10 @@ ok(!res.ok, '六动作：作废后不应能再提交')
   doc = await freshDoc('JCTEST9009')
   res = await actOn(doc, 'back', 'RETURN')
   ok(!(res.message && res.message.includes('尚未接入柳讯审批')), '三分支：退库单已接入柳讯审批，不应被拦截')
+  // 维修单 2026-12-17 接入柳讯审批（flowId=262），不应再被白名单拦截
+  doc = await freshDoc('JCTEST9010')
+  res = await actOn(doc, 'repair', 'REPAIR')
+  ok(!(res.message && res.message.includes('尚未接入柳讯审批')), '三分支：维修单已接入柳讯审批，不应被拦截')
 
   // 恢复默认，避免影响后续测试
   await setMode(true, false)

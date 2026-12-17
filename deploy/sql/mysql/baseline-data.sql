@@ -275,5 +275,13 @@ INSERT INTO `system_workflow_flows` (`id`, `code`, `name`, `biz_type`, `initiato
 INSERT INTO `system_params` (`id`, `name`, `key`, `value`, `type`, `remark`, `create_by`, `create_time`, `update_by`, `update_time`, `version`) VALUES
 ('SP11', '期初数据切换日', 'sys.asset.legacy.cutoff', '', 'CUSTOM', '管理员指定的上线切换日（YYYY-MM-DD）；留空时拒绝期初状态直写', 'seed', '2026-11-09 09:00:00', 'seed', '2026-11-09 09:00:00', 1),
 ('SP12', '启用内部审批', 'sys.approval.internal.enabled', 'true', 'SYSTEM', '是否启用系统内置审批流；仅内部开=INTERNAL，与柳讯同时开时柳讯优先', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1),
-('SP13', '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1);
+('SP13', '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1),
+('SP20', '入库单柳讯流程ID', 'sys.liuxun.flow.INBOUND', '254', 'SYSTEM', '入库单草稿 flowId（INBOUND）；admin 在系统参数页可改，留空/非法回退默认 254', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP21', '入库单柳讯流程版本', 'sys.liuxun.version.INBOUND', '2110', 'SYSTEM', '入库单 draft/save 的 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP22', '派发单柳讯流程ID', 'sys.liuxun.flow.DISPATCH', '260', 'SYSTEM', '派发单草稿 flowId（DISPATCH）；留空/非法回退默认 260', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP23', '派发单柳讯流程版本', 'sys.liuxun.version.DISPATCH', '', 'SYSTEM', '派发单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP24', '退库单柳讯流程ID', 'sys.liuxun.flow.RETURN', '261', 'SYSTEM', '退库单草稿 flowId（RETURN）；留空/非法回退默认 261', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP25', '退库单柳讯流程版本', 'sys.liuxun.version.RETURN', '', 'SYSTEM', '退库单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP26', '维修单柳讯流程ID', 'sys.liuxun.flow.REPAIR', '262', 'SYSTEM', '维修单草稿 flowId（REPAIR）；留空/非法回退默认 262', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP27', '维修单柳讯流程版本', 'sys.liuxun.version.REPAIR', '', 'SYSTEM', '维修单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1);
 

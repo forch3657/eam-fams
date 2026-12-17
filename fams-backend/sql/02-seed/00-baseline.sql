@@ -311,7 +311,15 @@ INSERT INTO `system_params` (`id`, `company_id`, `name`, `key`, `value`, `type`,
 ('SP09', NULL, '审批滞留超时天数', 'sys.approval.timeout.days', '5', 'CUSTOM', '单据在审批中停留超过该天数仍未处理，工作台预警中心提示', 'seed', '2026-03-01 09:15:00', 'seed', '2026-10-12 09:15:00', 1),
 ('SP10', NULL, '驳回重提期限(天)', 'sys.approval.reject.retryDays', '3', 'CUSTOM', '单据被驳回后超过该天数未重新提交，工作台预警中心提示', 'seed', '2026-03-01 09:20:00', 'seed', '2026-10-11 09:20:00', 1),
 ('SP12', NULL, '启用内部审批', 'sys.approval.internal.enabled', 'true', 'SYSTEM', '是否启用系统内置审批流；仅内部开=INTERNAL，与柳讯同时开时柳讯优先', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1),
-('SP13', NULL, '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1);
+('SP13', NULL, '启用柳讯审批', 'sys.approval.liuxun.enabled', 'false', 'SYSTEM', '是否启用柳讯审批；开=LIUXUN 优先，两个都关=NONE 无需审批；P1 提交路由未开放', 'seed', '2026-12-07 10:00:00', 'seed', '2026-12-11 00:00:00', 1),
+('SP20', NULL, '入库单柳讯流程ID', 'sys.liuxun.flow.INBOUND', '254', 'SYSTEM', '入库单草稿 flowId（INBOUND）；留空/非法回退默认 254', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP21', NULL, '入库单柳讯流程版本', 'sys.liuxun.version.INBOUND', '2110', 'SYSTEM', '入库单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP22', NULL, '派发单柳讯流程ID', 'sys.liuxun.flow.DISPATCH', '260', 'SYSTEM', '派发单草稿 flowId（DISPATCH）；留空/非法回退默认 260', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP23', NULL, '派发单柳讯流程版本', 'sys.liuxun.version.DISPATCH', '', 'SYSTEM', '派发单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP24', NULL, '退库单柳讯流程ID', 'sys.liuxun.flow.RETURN', '261', 'SYSTEM', '退库单草稿 flowId（RETURN）；留空/非法回退默认 261', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP25', NULL, '退库单柳讯流程版本', 'sys.liuxun.version.RETURN', '', 'SYSTEM', '退库单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP26', NULL, '维修单柳讯流程ID', 'sys.liuxun.flow.REPAIR', '262', 'SYSTEM', '维修单草稿 flowId（REPAIR）；留空/非法回退默认 262', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1),
+('SP27', NULL, '维修单柳讯流程版本', 'sys.liuxun.version.REPAIR', '', 'SYSTEM', '维修单 flowVersionId；留空=不传', 'seed', '2026-12-17 10:00:00', 'seed', '2026-12-17 10:00:00', 1);
 
 -- 工作流程 (system-workflow-flows)
 INSERT INTO `system_workflow_flows` (`id`, `company_id`, `code`, `name`, `biz_type`, `initiator`, `initiator_role_id`, `enabled`, `steps`, `create_by`, `create_time`, `update_by`, `update_time`, `version`) VALUES

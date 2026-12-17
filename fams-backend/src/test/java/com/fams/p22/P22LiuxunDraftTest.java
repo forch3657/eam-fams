@@ -177,6 +177,92 @@ class P22LiuxunDraftTest {
         assertThat(json).contains("13015764128");
     }
 
+    @Test
+    void repairRendersFormJsonFieldsWithFlow262() {
+        GenericService genericService = mock(GenericService.class);
+        EnumCatalog enumCatalog = mock(EnumCatalog.class);
+        LiuxunDraftClient draftClient = mock(LiuxunDraftClient.class);
+        LiuxunProperties properties = new LiuxunProperties();
+        properties.setMock(true);
+        when(genericService.get("org-users", "U1")).thenReturn(user());
+        when(genericService.get("org-companies", "C1")).thenReturn(named("测试公司"));
+        when(genericService.get("org-departments", "D1")).thenReturn(named("目标使用部门"));
+        when(genericService.get("fixed-assets", "A1")).thenReturn(asset());
+        when(draftClient.resolveUserId(any())).thenReturn(9137L);
+        when(draftClient.saveDraft(anyLong(), anyLong(), any(), any()))
+                .thenReturn(new LiuxunDraftClient.DraftResult("D4", "F4", "mock://draft/D4"));
+
+        LiuxunDraftSubmissionService service = new LiuxunDraftSubmissionService(
+                genericService, enumCatalog, properties, draftClient, new ObjectMapper());
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("code", "FP-P3-A-REP-001");
+        doc.put("name", "P3-A 维修单");
+        doc.put("companyId", "C1");
+        doc.put("assetId", "A1");
+        doc.put("creatorId", "U1");
+        doc.put("status", "DRAFT");
+
+        assertThat(service.createDraft("fixed-asset-doc-lists-repair", "REPAIR", doc).getDraftId())
+                .isEqualTo("D4");
+
+        ArgumentCaptor<String> formData = ArgumentCaptor.forClass(String.class);
+        // 维修 flowId=262、flowVersionId 不传（null）
+        org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(262L), eq(null), formData.capture());
+        String json = formData.getValue();
+        // 明细表落位，无入库专属单选
+        assertThat(json).contains("lxBgSQezij").contains("68504277");
+        assertThat(json).doesNotContain("lxvgfvpSDi").doesNotContain("lxrilqCDwx")
+                .doesNotContain("lxeIwKtuLI");
+        // 维修表仅 4 列：单号/资产编码/资产名称/备注；不含手机号与使用部门列
+        assertThat(json).contains("lxCsDEyfyn").contains("lxxJxwRthe")
+                .contains("lxDKhqKiIh").contains("lxeQwOMjcT");
+        assertThat(json).doesNotContain("lxkPMOWwTp").doesNotContain("lxRJKtiwKH");
+        // 类别为 REPAIR
+        assertThat(json).contains("\"value\":\"REPAIR\"");
+    }
+
+    @Test
+    void flowIdAndVersionCanBeOverriddenBySystemParams() {
+        GenericService genericService = mock(GenericService.class);
+        EnumCatalog enumCatalog = mock(EnumCatalog.class);
+        LiuxunDraftClient draftClient = mock(LiuxunDraftClient.class);
+        LiuxunProperties properties = new LiuxunProperties();
+        properties.setMock(true);
+        when(genericService.get("org-users", "U1")).thenReturn(user());
+        when(genericService.get("org-companies", "C1")).thenReturn(named("测试公司"));
+        when(genericService.get("org-departments", "D1")).thenReturn(named("目标使用部门"));
+        when(genericService.get("fixed-assets", "A1")).thenReturn(asset());
+        // 系统参数覆盖 REPAIR 默认 flowId=262/version=null
+        Map<String, Object> flowParam = new HashMap<>();
+        flowParam.put("key", "sys.liuxun.flow.REPAIR");
+        flowParam.put("value", "999");
+        Map<String, Object> versionParam = new HashMap<>();
+        versionParam.put("key", "sys.liuxun.version.REPAIR");
+        versionParam.put("value", "7");
+        java.util.List<Map<String, Object>> params = new java.util.ArrayList<>();
+        params.add(flowParam);
+        params.add(versionParam);
+        when(genericService.list(any(), any())).thenReturn(params);
+        when(draftClient.resolveUserId(any())).thenReturn(9137L);
+        when(draftClient.saveDraft(anyLong(), anyLong(), any(), any()))
+                .thenReturn(new LiuxunDraftClient.DraftResult("D5", "F5", "mock://draft/D5"));
+
+        LiuxunDraftSubmissionService service = new LiuxunDraftSubmissionService(
+                genericService, enumCatalog, properties, draftClient, new ObjectMapper());
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("code", "FP-P3-A-REP-PARAM");
+        doc.put("name", "参数覆盖测试");
+        doc.put("companyId", "C1");
+        doc.put("assetId", "A1");
+        doc.put("creatorId", "U1");
+        doc.put("status", "DRAFT");
+
+        service.createDraft("fixed-asset-doc-lists-repair", "REPAIR", doc);
+
+        // saveDraft 必须使用参数值 999/7，而非硬编码默认 262/null
+        org.mockito.Mockito.verify(draftClient).saveDraft(eq(9137L), eq(999L), eq(7), any());
+    }
+
     private static Map<String, Object> user() {
         Map<String, Object> user = new HashMap<>();
         user.put("username", "13015764128");

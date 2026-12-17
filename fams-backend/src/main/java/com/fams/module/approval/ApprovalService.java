@@ -440,7 +440,8 @@ public class ApprovalService {
     /** P2：只有已落外部审批字段的集合才能走柳讯渠道，避免未知列被通用引擎静默丢弃。 */
     private static boolean supportsLiuxun(String collection) {
         return INBOUND_DOCS.equals(collection) || ALLOC_DOCS.equals(collection)
-                || BACK_DOCS.equals(collection);  // 退库单 2026-12-17 接入（flowId=261）
+                || BACK_DOCS.equals(collection)   // 退库单 2026-12-17 接入（flowId=261）
+                || REPAIR_DOCS.equals(collection); // 维修单 2026-12-17 接入（flowId=262）
     }
 
     private static String messageOf(String action, String status, String stepName) {

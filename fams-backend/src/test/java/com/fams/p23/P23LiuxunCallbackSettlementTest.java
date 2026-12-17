@@ -286,6 +286,25 @@ class P23LiuxunCallbackSettlementTest {
     }
 
     @Test
+    @DisplayName("P5 维修：办结从 REPAIRING 恢复 IN_USE，作废回滚到 REPAIRING")
+    void repairSettlesAndRollsBack() throws Exception {
+        String flow = "ZC-P23-REP-" + System.nanoTime();
+        String docCode = "WXP23-" + System.nanoTime();
+        String assetCode = "GDP23E-" + System.nanoTime();
+        // 维修单提交时资产已转 REPAIRING，办结回调据此恢复 IN_USE
+        String assetId = createAssetInStatus(assetCode, "REPAIRING", "U2", "D1");
+        createOutboundDocIn("fixed-asset-doc-lists-repair", docCode, assetId, flow);
+
+        push(body(flow, "REPAIR", assetCode, ""));
+        Map<String, Object> settled = genericService.get("fixed-assets", assetId);
+        assertThat(text(settled.get("status"))).isEqualTo("IN_USE");
+        voidFlow(flow, "REPAIR", assetCode);
+        Map<String, Object> rolled = genericService.get("fixed-assets", assetId);
+        // 快照在办结时拍（资产为 REPAIRING），作废精确回滚到 REPAIRING
+        assertThat(text(rolled.get("status"))).isEqualTo("REPAIRING");
+    }
+
+    @Test
     @DisplayName("P5 低值领用：办结扣库存，作废回补库存（updateQuietly 触发联动）")
     void lowValueRequisitionSettlesAndRollsBackStock() throws Exception {
         String flow = "ZC-P23-LV-" + System.nanoTime();

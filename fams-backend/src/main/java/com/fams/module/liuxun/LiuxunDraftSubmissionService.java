@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,11 +45,64 @@ public class LiuxunDraftSubmissionService {
         put("INBOUND", FormMapping.inbound());
         put("DISPATCH", FormMapping.dispatch());
         put("RETURN", FormMapping.returnDoc());
+        put("REPAIR", FormMapping.repairDoc());
     }};
+
+    /**
+     * 按 docType 读 system-params 中的柳讯流程配置，覆盖映射默认值（admin 在系统参数页改完即时生效）。
+     * key 约定：sys.liuxun.flow.{DOCTYPE}=flowId；sys.liuxun.version.{DOCTYPE}=flowVersionId（空=不传）。
+     * 读不到/非法一律回退映射默认值，保证老库与 mock 行为不变。
+     */
+    private FormMapping applyFlowConfig(FormMapping mapping, String bizType) {
+        if (mapping == null || bizType == null) return mapping;
+        String type = bizType.toUpperCase();
+        Map<String, String> params = readSysParams();
+        Long flowId = parsePositive(params.get("sys.liuxun.flow." + type));
+        Integer version = parseVersion(params.get("sys.liuxun.version." + type));
+        if (flowId == null && version == null) return mapping;
+        return mapping.withFlow(flowId == null ? mapping.flowId : flowId,
+                params.containsKey("sys.liuxun.version." + type) ? version : mapping.flowVersionId);
+    }
+
+    /** 实时读系统参数（与 ApprovalModeGuard 同口径，不缓存），读失败按空处理。 */
+    private Map<String, String> readSysParams() {
+        Map<String, String> values = new HashMap<>();
+        try {
+            List<Map<String, Object>> rows = genericService.list("system-params", new HashMap<String, String[]>());
+            if (rows == null) return values;
+            for (Map<String, Object> row : rows) {
+                if (row == null || row.get("key") == null) continue;
+                Object v = row.get("value");
+                values.put(String.valueOf(row.get("key")), v == null ? "" : String.valueOf(v).trim());
+            }
+        } catch (RuntimeException e) {
+            log.warn("[liuxun-draft] 读取 system-params 失败，flowId 用映射默认值：{}", e.getMessage());
+        }
+        return values;
+    }
+
+    private static Long parsePositive(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        try {
+            long v = Long.parseLong(raw.trim());
+            return v > 0 ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static Integer parseVersion(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;  // 空=不传
+        try {
+            return Integer.valueOf(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
 
     /** 创建草稿，返回草稿 id / 流程预编码 / 页面链接。 */
     public LiuxunDraftClient.DraftResult createDraft(String collection, String bizType, Map<String, Object> doc) {
-        FormMapping mapping = mappings.get(bizType);
+        FormMapping mapping = applyFlowConfig(mappings.get(bizType), bizType);
         if (mapping == null) {
             if (properties.isMock()) {
                 mapping = FormMapping.mockOnly(1000L, 1);
@@ -109,6 +163,9 @@ public class LiuxunDraftSubmissionService {
         } else if ("RETURN".equals(payload.getDocType())) {
             // 退库 formJson（flowId=261）明细列与派发一致，仅首列标题为“退货单编号”
             payload.getItems().add(dispatchItem(docCode, asset, doc));
+        } else if ("REPAIR".equals(payload.getDocType())) {
+            // 维修 formJson（flowId=262）明细仅 4 列：单号/资产编码/资产名称/备注
+            payload.getItems().add(repairItem(docCode, asset, doc));
         } else {
             payload.getItems().add(genericItem(docCode, asset, doc));
         }
@@ -195,6 +252,19 @@ public class LiuxunDraftSubmissionService {
         row.put("lxkPMOWwTp", receiverPhone);                              // 实际领用人手机号
         row.put("lxRJKtiwKH", java.util.Collections.singletonList(dept));  // 使用部门（business_org 组织数组）
         row.put("lxeQwOMjcT", text(doc.get("remark")));                    // 备注
+        return row;
+    }
+
+    /**
+     * 维修单明细行：按维修 formJson（flowId=262）的 4 列 field 写入。
+     * 维修表没有领用人手机号/使用部门列，只有单号、资产编码、资产名称、备注。
+     */
+    private Map<String, Object> repairItem(String docCode, Map<String, Object> asset, Map<String, Object> doc) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("lxCsDEyfyn", docCode);                        // 维修单编号
+        row.put("lxxJxwRthe", text(asset.get("code")));         // 资产编码（assetCode 关联兜底键）
+        row.put("lxDKhqKiIh", text(asset.get("name")));         // 资产名称
+        row.put("lxeQwOMjcT", text(doc.get("remark")));         // 备注
         return row;
     }
 
@@ -354,6 +424,14 @@ public class LiuxunDraftSubmissionService {
             this.inboundExtras = inboundExtras;
         }
 
+        /** 返回仅 flowId/flowVersionId 不同的副本，保持原注册表项不可变、线程安全。 */
+        FormMapping withFlow(long newFlowId, Integer newVersion) {
+            return new FormMapping(newFlowId, newVersion, mockOnly,
+                    titleField, categoryField, applicantField, deptField, dateField, detailField,
+                    titleControlId, categoryControlId, applicantControlId, deptControlId, dateControlId,
+                    detailControlId, detailTitle, remarkField, remarkControlId, inboundExtras);
+        }
+
         /** 入库单 V2 映射（flowId=254）：含「生成卡片/按到货拆分」两个专属单选。 */
         static FormMapping inbound() {
             return new FormMapping(254L, 2110, false,
@@ -383,6 +461,17 @@ public class LiuxunDraftSubmissionService {
                     "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
                     "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
                     "退库明细表", "lxQFeaUjOT", "52203017", false);
+        }
+
+        /**
+         * 维修单映射（flowId=262，柳讯 2026-12-17 回告的 formJson）。
+         * 顶层字段与派发一致；明细表列较少（4 列，无领用人/使用部门），由 repairItem() 渲染。
+         */
+        static FormMapping repairDoc() {
+            return new FormMapping(262L, null, false,
+                    "lxQKFNwLrb", "lxvyXPVcEC", "lxlataiqYe", "lxlFGbWqSc", "lxuSePtvnS", "lxBgSQezij",
+                    "46499009", "88226806", "56381649", "64692827", "24715025", "68504277",
+                    "维修明细表", "lxQFeaUjOT", "52203017", false);
         }
 
         static FormMapping mockOnly(long flowId, Integer flowVersionId) {
